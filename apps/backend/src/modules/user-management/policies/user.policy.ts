@@ -2,18 +2,18 @@ import { PERMISSIONS } from '../../../rbac/permissions';
 
 export class UserPolicy {
   static canView(): string {
-    return PERMISSIONS.ADMISSION_VIEW_ALL || PERMISSIONS.ADMISSION_LEADS_MANAGE;
+    return PERMISSIONS.ADMIN_DASHBOARD_VIEW;
   }
 
   static canCreate(): string {
-    return PERMISSIONS.ADMISSION_ENROL || PERMISSIONS.ADMISSION_LEADS_MANAGE;
+    return PERMISSIONS.ADMIN_DASHBOARD_VIEW;
   }
 
   static canUpdate(): string {
-    return PERMISSIONS.ADMISSION_REVIEW || PERMISSIONS.ADMISSION_LEADS_MANAGE;
+    return PERMISSIONS.ADMIN_DASHBOARD_VIEW;
   }
 
   static canManageRoles(): string {
-    return PERMISSIONS.ADMISSION_REVIEW || PERMISSIONS.ADMISSION_LEADS_MANAGE;
+    return PERMISSIONS.ADMIN_DASHBOARD_VIEW;
   }
 }

@@ -714,29 +714,33 @@ router.get(['/academic/classes', '/v1/academic/classes'], async (req: Request, r
 });
 
 // 4. POST /academic-years
-router.post('/academic-years', async (req: Request, res: Response) => {
-  const orgId = req.context!.user.org_id || req.context!.user.school_id;
-  const { year_name, academic_year_name, start_date, end_date } = req.body;
-  const yearLabel = academic_year_name || year_name;
+router.post(
+  '/academic-years',
+  checkPermission(PERMISSIONS.ACADEMIC_SETUP),
+  async (req: Request, res: Response) => {
+    const orgId = req.context!.user.org_id || req.context!.user.school_id;
+    const { year_name, academic_year_name, start_date, end_date } = req.body;
+    const yearLabel = academic_year_name || year_name;
 
-  if (!yearLabel || !start_date || !end_date || !orgId) {
-    return res
-      .status(400)
-      .json({ error: 'Academic year name, start date, end date, and org_id are required' });
-  }
+    if (!yearLabel || !start_date || !end_date || !orgId) {
+      return res
+        .status(400)
+        .json({ error: 'Academic year name, start date, end date, and org_id are required' });
+    }
 
-  const data = await prisma.academic_years.create({
-    data: {
-      org_id: orgId,
-      academic_year_name: yearLabel,
-      start_date: new Date(start_date),
-      end_date: new Date(end_date),
-      status: 'planning',
-    },
-  });
+    const data = await prisma.academic_years.create({
+      data: {
+        org_id: orgId,
+        academic_year_name: yearLabel,
+        start_date: new Date(start_date),
+        end_date: new Date(end_date),
+        status: 'planning',
+      },
+    });
 
-  res.status(201).json(data);
-});
+    res.status(201).json(data);
+  },
+);
 
 // ======================================
 // MODULE ROUTES

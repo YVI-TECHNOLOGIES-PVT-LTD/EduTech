@@ -10,6 +10,9 @@ import { PaymentCollectionService } from '../modules/fees/services/PaymentCollec
 import { ParentFinanceService } from '../modules/fees/services/ParentFinanceService';
 import { FinanceNotificationService } from '../modules/fees/services/FinanceNotificationService';
 import { FinanceEventType } from '../modules/fees/events/finance.events';
+import { authenticate } from '../auth/auth.middleware';
+import { checkPermission } from '../rbac/rbac.middleware';
+import { PERMISSIONS } from '../rbac/permissions';
 
 export const razorpayRouter = Router();
 
@@ -54,7 +57,7 @@ razorpayRouter.get('/razorpay/config', (_req: Request, res: Response) => {
  * A) Production ERP Fee Payment: Server resolves student, obligation due, and authorized payable amount.
  * B) Standalone Sandbox Demo: Validated test amount; explicitly marked as demo with zero ledger effects.
  */
-razorpayRouter.post('/create-order', async (req: Request, res: Response) => {
+razorpayRouter.post('/create-order', authenticate, async (req: Request, res: Response) => {
   try {
     const { keyId, keySecret, isConfigured } = getRazorpayConfig();
 
@@ -1073,6 +1076,8 @@ razorpayRouter.post(['/razorpay/webhook', '/webhook'], async (req: Request, res:
  */
 razorpayRouter.post(
   ['/razorpay/webhook/recover', '/webhook/recover'],
+  authenticate,
+  checkPermission(PERMISSIONS.FEES_SETUP),
   async (req: Request, res: Response) => {
     try {
       const olderThanMs = req.body.olderThanMs !== undefined ? Number(req.body.olderThanMs) : 0;

@@ -28,8 +28,8 @@ export class NativePassword {
       }
     }
 
-    // 3. Direct String Fallback
-    return password === hash;
+    // 3. Reject unhashed / unrecognized password formats (never compare plaintext)
+    return false;
   }
 
   static async hash(password: string): Promise<string> {
@@ -79,6 +79,11 @@ export class NativeJwt {
 
     const [encodedHeader, encodedPayload, signature] = parts;
 
+    const header = JSON.parse(this.base64UrlDecode(encodedHeader));
+    if (!header || header.alg !== 'HS256') {
+      throw new Error('Unsupported JWT algorithm');
+    }
+
     const expectedSignature = crypto
       .createHmac('sha256', secret)
       .update(`${encodedHeader}.${encodedPayload}`)
@@ -87,7 +92,9 @@ export class NativeJwt {
       .replace(/\+/g, '-')
       .replace(/\//g, '_');
 
-    if (signature !== expectedSignature) {
+    const sigBuf = Buffer.from(signature, 'utf8');
+    const expBuf = Buffer.from(expectedSignature, 'utf8');
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
       throw new Error('Invalid JWT signature');
     }
 

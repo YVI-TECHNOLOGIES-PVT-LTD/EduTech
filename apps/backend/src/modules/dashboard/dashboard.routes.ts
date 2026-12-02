@@ -21,6 +21,49 @@ dashboardRouter.get('/summary', async (req: Request, res: Response) => {
     });
   }
 
+  const roles = (user?.roles || []).map((r: string) => String(r).toUpperCase());
+  const isStaffOrAdmin = roles.some((r: string) =>
+    [
+      'ADMIN',
+      'ORG_ADMIN',
+      'SUPERADMIN',
+      'SUPER_ADMIN',
+      'PRINCIPAL',
+      'HOI',
+      'FRONT_OFFICE',
+      'ADMISSION_OFFICER',
+      'COUNSELLOR',
+      'FINANCE_OFFICER',
+      'FINANCE_MANAGER',
+      'ACCOUNTANT',
+      'EXAM_CELL',
+      'EXAM_CELL_ADMIN',
+      'TEACHER',
+      'FACULTY',
+      'STAFF',
+    ].includes(r),
+  );
+
+  if (!isStaffOrAdmin) {
+    return res.json({
+      kpis: {
+        totalLeads: 0,
+        activeApplications: 0,
+        studentsEnrolled: 0,
+        pendingAssessments: 0,
+        feeCollectionTotal: 0,
+        conversionRate: 0,
+      },
+      students: 0,
+      totalApplications: 0,
+      pendingAdmissions: 0,
+      feeCollection: 0,
+      funnel: [],
+      recentActivities: [],
+      pendingTasks: [],
+    });
+  }
+
   try {
     const [totalStudents, totalLeads, activeApplications, pendingAssessments] = await Promise.all([
       prisma.students.count({
@@ -208,6 +251,33 @@ dashboardRouter.get('/timeline', async (req: Request, res: Response) => {
       error: 'UNAUTHORIZED_TENANT',
       message: 'User is not assigned to an organization',
     });
+  }
+
+  const roles = (user?.roles || []).map((r: string) => String(r).toUpperCase());
+  const isStaffOrAdmin = roles.some((r: string) =>
+    [
+      'ADMIN',
+      'ORG_ADMIN',
+      'SUPERADMIN',
+      'SUPER_ADMIN',
+      'PRINCIPAL',
+      'HOI',
+      'FRONT_OFFICE',
+      'ADMISSION_OFFICER',
+      'COUNSELLOR',
+      'FINANCE_OFFICER',
+      'FINANCE_MANAGER',
+      'ACCOUNTANT',
+      'EXAM_CELL',
+      'EXAM_CELL_ADMIN',
+      'TEACHER',
+      'FACULTY',
+      'STAFF',
+    ].includes(r),
+  );
+
+  if (!isStaffOrAdmin) {
+    return res.json({ success: true, data: [] });
   }
 
   try {

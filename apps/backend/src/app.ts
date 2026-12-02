@@ -48,11 +48,10 @@ app.use(
       if (!origin) return callback(null, true);
       const normalized = origin.replace(/\/+$/, '');
       const isLocal =
-        normalized.startsWith('http://localhost:') || normalized.startsWith('http://127.0.0.1:');
-      const isNetlify = normalized.endsWith('.netlify.app');
-      const isOnRender = normalized.endsWith('.onrender.com');
+        env.NODE_ENV !== 'production' &&
+        (normalized.startsWith('http://localhost:') || normalized.startsWith('http://127.0.0.1:'));
 
-      if (isLocal || isNetlify || isOnRender || allowedOrigins.includes(normalized)) {
+      if (isLocal || allowedOrigins.includes(normalized)) {
         callback(null, true);
       } else {
         callback(null, false);
@@ -84,6 +83,11 @@ app.use(
 
 // 4. Rate Limiting
 app.use('/api/auth/login', authRateLimiter);
+app.use('/api/v1/auth/login', authRateLimiter);
+app.use('/api/auth/refresh', authRateLimiter);
+app.use('/api/v1/auth/refresh', authRateLimiter);
+app.use('/api/auth/verify-otp', authRateLimiter);
+app.use('/api/v1/admission/verify-otp', authRateLimiter);
 app.use('/api', publicRateLimiter);
 
 // 5. Structured Request Logger

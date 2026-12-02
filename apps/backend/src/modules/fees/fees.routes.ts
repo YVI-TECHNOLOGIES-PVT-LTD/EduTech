@@ -1231,15 +1231,16 @@ feesRouter.get('/payments/receipts/:transactionId', async (req, res) => {
     }
 
     const userId = req.context?.user?.id;
-    const userRoles = req.context?.user?.roles || [];
+    const userRoles = getEffectiveRoles(req.context?.user?.roles || []);
     const userPermissions = req.context?.user?.permissions || [];
     const isStaff =
       userRoles.includes('ADMIN') ||
+      userRoles.includes('ORG_ADMIN') ||
+      userRoles.includes('SUPERADMIN') ||
       userRoles.includes('FINANCE_OFFICER') ||
       userRoles.includes('FINANCE_MANAGER') ||
       userRoles.includes('ACCOUNTANT') ||
-      userRoles.includes('SUPERADMIN') ||
-      userPermissions.includes('fees.view');
+      userRoles.includes('FRONT_OFFICE');
 
     const { transactionId } = req.params;
     const receipt = await PaymentCollectionService.getReceiptDetails(tenantOrgId, transactionId);
@@ -1247,7 +1248,8 @@ feesRouter.get('/payments/receipts/:transactionId', async (req, res) => {
     if (!isStaff) {
       const isParentRole =
         userRoles.includes('PARENT') || userPermissions.includes('DASHBOARD_VIEW_PARENT');
-      if (!isParentRole || !userId) {
+      const isStudentRole = userRoles.includes('STUDENT');
+      if ((!isParentRole && !isStudentRole) || !userId) {
         return res.status(403).json({
           success: false,
           error: 'FORBIDDEN',
@@ -1255,12 +1257,21 @@ feesRouter.get('/payments/receipts/:transactionId', async (req, res) => {
         });
       }
 
-      const isAuthorized = await ParentFinanceService.verifyParentChildAccess(
-        tenantOrgId,
-        userId,
-        receipt.student_id,
-        req.context?.user?.email,
-      );
+      let isAuthorized = false;
+      if (isParentRole) {
+        isAuthorized = await ParentFinanceService.verifyParentChildAccess(
+          tenantOrgId,
+          userId,
+          receipt.student_id,
+          req.context?.user?.email,
+        );
+      } else if (isStudentRole && receipt.student_id) {
+        const ownStudent = await prisma.students.findFirst({
+          where: { student_id: receipt.student_id, org_id: tenantOrgId, user_id: userId },
+          select: { student_id: true },
+        });
+        isAuthorized = Boolean(ownStudent);
+      }
 
       if (!isAuthorized) {
         return res.status(403).json({
@@ -1489,30 +1500,40 @@ feesRouter.get('/ledger/students/:studentId', async (req, res) => {
     const isStaffOrAdmin =
       roles.includes('SUPERADMIN') ||
       roles.includes('ADMIN') ||
+      roles.includes('ORG_ADMIN') ||
       roles.includes('ACCOUNTANT') ||
       roles.includes('FINANCE_OFFICER') ||
-      permissions.includes(PERMISSIONS.FEES_VIEW);
+      roles.includes('FINANCE_MANAGER') ||
+      roles.includes('FRONT_OFFICE');
 
     if (!isStaffOrAdmin) {
-      if (roles.includes('PARENT') || roles.includes('STUDENT')) {
-        const hasAccess = await ParentFinanceService.verifyParentChildAccess(
+      let hasAccess = false;
+      if (roles.includes('PARENT')) {
+        hasAccess = await ParentFinanceService.verifyParentChildAccess(
           tenantOrgId,
           user?.id || '',
           studentId,
           user?.email,
         );
-        if (!hasAccess) {
-          return res.status(403).json({
-            success: false,
-            error: 'FORBIDDEN',
-            message: 'You are not authorized to view financial records for this student.',
-          });
-        }
+      } else if (roles.includes('STUDENT') && user?.id) {
+        const ownStudent = await prisma.students.findFirst({
+          where: { student_id: studentId, org_id: tenantOrgId, user_id: user.id },
+          select: { student_id: true },
+        });
+        hasAccess = Boolean(ownStudent);
       } else {
         return res.status(403).json({
           success: false,
           error: 'FORBIDDEN',
           message: 'Insufficient permissions to view student fee ledger.',
+        });
+      }
+
+      if (!hasAccess) {
+        return res.status(403).json({
+          success: false,
+          error: 'FORBIDDEN',
+          message: 'You are not authorized to view financial records for this student.',
         });
       }
     }

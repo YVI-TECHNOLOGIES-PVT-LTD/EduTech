@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { CommunicationController } from './controllers/communication.controller';
+import { checkPermission } from '../../rbac/rbac.middleware';
+import { PERMISSIONS } from '../../rbac/permissions';
 import { uploadSingleMiddleware } from '../../middlewares/upload.middleware';
 
 export const communicationRouter = Router();
@@ -106,7 +108,11 @@ communicationRouter.delete('/posts/:id/reaction', CommunicationController.remove
 
 // Helpdesk Categories & Parent Children
 communicationRouter.get('/helpdesk/categories', CommunicationController.listCategories);
-communicationRouter.post('/helpdesk/categories', CommunicationController.createCategory);
+communicationRouter.post(
+  '/helpdesk/categories',
+  checkPermission(PERMISSIONS.ADMIN_DASHBOARD_VIEW),
+  CommunicationController.createCategory,
+);
 communicationRouter.get('/helpdesk/children', CommunicationController.getChildrenForParent);
 communicationRouter.get('/parent/students', CommunicationController.getChildrenForParent);
 
@@ -128,13 +134,19 @@ communicationRouter.patch('/helpdesk/tickets/:id/assign', CommunicationControlle
 communicationRouter.post('/helpdesk/tickets/:id/messages', CommunicationController.addMessage);
 
 // Escalation Rules & Sweeps
-communicationRouter.get('/helpdesk/escalation/rules', CommunicationController.listEscalationRules);
+communicationRouter.get(
+  '/helpdesk/escalation/rules',
+  checkPermission(PERMISSIONS.ADMIN_DASHBOARD_VIEW),
+  CommunicationController.listEscalationRules,
+);
 communicationRouter.post(
   '/helpdesk/escalation/rules',
+  checkPermission(PERMISSIONS.ADMIN_DASHBOARD_VIEW),
   CommunicationController.createEscalationRule,
 );
 communicationRouter.post(
   '/helpdesk/escalation/evaluate',
+  checkPermission(PERMISSIONS.ADMIN_DASHBOARD_VIEW),
   CommunicationController.evaluateEscalations,
 );
 

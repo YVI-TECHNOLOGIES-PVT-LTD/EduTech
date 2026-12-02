@@ -28,9 +28,7 @@ export class AdmissionController {
         return res.status(error.statusCode).json({ error: error.message, code: error.code });
       }
       return res.status(500).json({
-        error: error.message || 'Internal server error',
-        details: error.message,
-        stack: error.stack,
+        error: 'Internal server error',
       });
     }
   }

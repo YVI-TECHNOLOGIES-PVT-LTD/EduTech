@@ -11,8 +11,13 @@ export class UserRoleController {
       if (!parsed.success) {
         return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
       }
-      const performedBy = (req as any).user?.user_id || (req as any).user?.id || null;
-      const result = await UserRoleService.assignRole(userId, parsed.data, performedBy);
+      const ctxUser = (req as any).context?.user || (req as any).user;
+      const actor = {
+        id: ctxUser?.user_id || ctxUser?.id || null,
+        org_id: ctxUser?.org_id || ctxUser?.school_id || null,
+        roles: ctxUser?.roles || [],
+      };
+      const result = await UserRoleService.assignRole(userId, parsed.data, actor);
       return res.status(201).json(result);
     } catch (error: any) {
       if (error instanceof UserError) {
@@ -25,8 +30,13 @@ export class UserRoleController {
   static async removeRole(req: Request, res: Response) {
     try {
       const { userId, roleId } = req.params;
-      const performedBy = (req as any).user?.user_id || (req as any).user?.id || null;
-      const result = await UserRoleService.removeRole(userId, roleId, performedBy);
+      const ctxUser = (req as any).context?.user || (req as any).user;
+      const actor = {
+        id: ctxUser?.user_id || ctxUser?.id || null,
+        org_id: ctxUser?.org_id || ctxUser?.school_id || null,
+        roles: ctxUser?.roles || [],
+      };
+      const result = await UserRoleService.removeRole(userId, roleId, actor);
       return res.json(result);
     } catch (error: any) {
       if (error instanceof UserError) {

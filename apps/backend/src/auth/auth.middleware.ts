@@ -42,6 +42,8 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     reqUrl.includes('/admission/verify-otp') ||
     reqUrl.includes('/admission/public-apply') ||
     reqUrl.includes('/public/') ||
+    reqUrl.includes('/fees/payments/webhook') ||
+    reqUrl.includes('/razorpay/webhook') ||
     reqUrl.includes('/health');
 
   if (isPublicRoute) {

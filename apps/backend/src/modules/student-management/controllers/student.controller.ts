@@ -38,17 +38,44 @@ export class StudentController {
     try {
       const { id } = req.params;
       const user = (req as any).context?.user || (req as any).user;
-      const isParentOnly =
-        user?.roles?.includes('PARENT') &&
-        !user?.roles?.some((r: string) =>
-          ['ADMIN', 'SUPERADMIN', 'ADMISSION_OFFICER', 'STAFF', 'FRONT_OFFICE'].includes(r),
-        );
+      const roles = (user?.roles || []).map((r: string) => String(r).toUpperCase());
+      const isPrivileged = roles.some((r: string) =>
+        [
+          'ADMIN',
+          'ORG_ADMIN',
+          'SUPERADMIN',
+          'SUPER_ADMIN',
+          'ADMISSION_OFFICER',
+          'STAFF',
+          'FRONT_OFFICE',
+          'TEACHER',
+          'FACULTY',
+        ].includes(r),
+      );
+      const isSuperAdmin = roles.includes('SUPERADMIN') || roles.includes('SUPER_ADMIN');
+      const isParentOnly = roles.includes('PARENT') && !isPrivileged;
+      const isStudentOnly = roles.includes('STUDENT') && !isPrivileged && !roles.includes('PARENT');
 
       if (isParentOnly && user?.id) {
         await ParentStudentLifecycleService.assertParentCanAccessStudent(user.id, id, user.org_id);
       }
 
       const result = await StudentService.getStudentById(id);
+
+      if (!isSuperAdmin && user?.org_id && result?.org_id && result.org_id !== user.org_id) {
+        return res.status(403).json({
+          error: 'Forbidden: Cross-tenant student access is denied',
+          code: 'FORBIDDEN_CROSS_TENANT',
+        });
+      }
+
+      if (isStudentOnly && user?.id && result?.user_id !== user.id) {
+        return res.status(403).json({
+          error: 'Forbidden: Students can only access their own profile',
+          code: 'FORBIDDEN_STUDENT_OWNERSHIP',
+        });
+      }
+
       return res.json(result);
     } catch (error: any) {
       if (error instanceof ParentError) {
