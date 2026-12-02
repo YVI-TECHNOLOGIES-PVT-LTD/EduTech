@@ -52,8 +52,8 @@ export default function About() {
         title="Building Better Education Experiences for Every Learner"
         accentText="Every Learner"
         description={`Since ${SCHOOL_INFO.established}, ${SCHOOL_INFO.name} has been dedicated to nurturing young minds and shaping future leaders through holistic development and academic excellence.`}
-        backgroundImage="https://images.unsplash.com/photo-1523240795612-9a054b0db644?q=80&w=1600&auto=format&fit=crop"
-        imagePosition="object-[65%_center]"
+        backgroundImage="/images/hero.png"
+        imagePosition="object-[center_40%]"
         metadataItems={['Academic Excellence', 'Parent Engagement', 'Digital Operations']}
       />
 

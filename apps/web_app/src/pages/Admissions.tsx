@@ -70,8 +70,8 @@ export default function Admissions() {
         title="Your Journey Into EduLyfe Starts Here"
         accentText="Starts Here"
         description="Join a community of learners where every student is valued, challenged, and supported to achieve their fullest potential."
-        backgroundImage="https://images.unsplash.com/photo-1523240795612-9a054b0db644?q=80&w=1600&auto=format&fit=crop"
-        imagePosition="object-[60%_center]"
+        backgroundImage="/images/hero.png"
+        imagePosition="object-[center_40%]"
         metadataItems={['Enquiry', 'Application', 'Enrollment']}
         primaryAction={{
           label: 'Start Application',

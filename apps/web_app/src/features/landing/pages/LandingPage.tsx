@@ -101,9 +101,9 @@ export const LandingPage: React.FC = () => {
               <div className="relative rounded-3xl border border-white/15 bg-[#082F35] p-3 shadow-2xl overflow-hidden img-zoom-container">
                 <div className="aspect-[4/5] rounded-2xl relative overflow-hidden text-white border border-white/10">
                   <img
-                    src="https://images.unsplash.com/photo-1523240795612-9a054b0db644?q=80&w=800&auto=format&fit=crop"
+                    src="/images/hero.png"
                     alt="EduLyfe Campus Student Collaboration"
-                    className="w-full h-full object-cover img-zoom-target"
+                    className="w-full h-full object-cover object-center img-zoom-target"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent" />
 

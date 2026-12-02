@@ -171,8 +171,8 @@ export const EnquiryPage: React.FC = () => {
           title="Let's Find the Right Path for Your Child"
           accentText="Right Path"
           description="Our admissions team is here to guide you through program options, grade availability, application procedures, and campus tours. Submit your enquiry below to connect with a counselor."
-          backgroundImage="https://images.unsplash.com/photo-1523240795612-9a054b0db644?q=80&w=1600&auto=format&fit=crop"
-          imagePosition="object-[60%_center]"
+          backgroundImage="/images/hero.png"
+          imagePosition="object-[center_40%]"
           metadataItems={['Admissions', 'Guidance', 'Support']}
           className="rounded-3xl border border-border/80"
         />
