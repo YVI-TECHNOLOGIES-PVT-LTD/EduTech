@@ -33,6 +33,7 @@ app.use(
 const allowedOrigins = [
   'http://localhost:5173',
   'http://127.0.0.1:5173',
+  'https://edulyfe.netlify.app',
   'https://edutrackcom.netlify.app',
   'https://appsms.netlify.app',
   'https://edutrack-backend-0fyq.onrender.com',
