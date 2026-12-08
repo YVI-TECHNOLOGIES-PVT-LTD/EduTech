@@ -53,6 +53,7 @@ export interface SectionItem {
   grade_code?: string;
   academic_year_id?: string;
   academic_year_name?: string;
+  student_count?: number;
 }
 
 export interface AcademicYearGradeItem {
@@ -575,7 +576,75 @@ export function extractAcademicApiError(err: any, fallback = 'Request failed'): 
   return data?.error?.message || data?.message || err?.message || fallback;
 }
 
+const DEFAULT_CACHE_TTL_MS = 2 * 60 * 1000;
+const academicReadCache = new Map<string, { data: any; expiresAt: number }>();
+const inflightAcademicReads = new Map<string, Promise<any>>();
+
+function buildCacheKey(prefix: string, params?: Record<string, any> | string): string {
+  if (!params) return `${prefix}:`;
+  if (typeof params === 'string') return `${prefix}:${params}`;
+  const sortedEntries = Object.entries(params)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `${prefix}:${JSON.stringify(sortedEntries)}`;
+}
+
+async function cachedAcademicRead<T>(
+  key: string,
+  fetcher: () => Promise<T>,
+  ttlMs = DEFAULT_CACHE_TTL_MS,
+): Promise<T> {
+  const now = Date.now();
+  const cached = academicReadCache.get(key);
+  if (cached && cached.expiresAt > now) {
+    return cached.data as T;
+  }
+
+  const inflight = inflightAcademicReads.get(key);
+  if (inflight) {
+    return inflight as Promise<T>;
+  }
+
+  const promise = fetcher()
+    .then((data) => {
+      academicReadCache.set(key, { data, expiresAt: Date.now() + ttlMs });
+      inflightAcademicReads.delete(key);
+      return data;
+    })
+    .catch((err) => {
+      inflightAcademicReads.delete(key);
+      throw err;
+    });
+
+  inflightAcademicReads.set(key, promise);
+  return promise;
+}
+
+function invalidateAcademicCache(prefixes?: string[]): void {
+  if (!prefixes || prefixes.length === 0) {
+    academicReadCache.clear();
+    return;
+  }
+  for (const key of Array.from(academicReadCache.keys())) {
+    if (prefixes.some((p) => key.startsWith(`${p}:`))) {
+      academicReadCache.delete(key);
+    }
+  }
+}
+
 export const AcademicManagementService = {
+  clearCache(prefixes?: string[]): void {
+    invalidateAcademicCache(prefixes);
+  },
+
+  getCachedFacultyAssignmentMatrix(params?: Record<string, any>): any | null {
+    const key = buildCacheKey('facultyMatrix', params);
+    const cached = academicReadCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+    return null;
+  },
   // Overview & Dashboard
   async getOverview(): Promise<AcademicOverviewMetrics> {
     const res = await apiClient.get('/v1/academic/overview');
@@ -594,8 +663,11 @@ export const AcademicManagementService = {
     page?: number;
     limit?: number;
   }): Promise<PaginatedResult<AcademicYearItem>> {
-    const res = await apiClient.get('/v1/academic/years', { params });
-    return unwrapList<AcademicYearItem>(res);
+    const key = buildCacheKey('years', params);
+    return cachedAcademicRead(key, async () => {
+      const res = await apiClient.get('/v1/academic/years', { params });
+      return unwrapList<AcademicYearItem>(res);
+    });
   },
 
   async createAcademicYear(payload: {
@@ -605,6 +677,7 @@ export const AcademicManagementService = {
     status?: string;
   }): Promise<AcademicYearItem> {
     const res = await apiClient.post('/v1/academic/years', payload);
+    invalidateAcademicCache(['years', 'yearGrades', 'sections', 'facultyMatrix']);
     return unwrapData<AcademicYearItem>(res);
   },
 
@@ -618,16 +691,19 @@ export const AcademicManagementService = {
     }>,
   ): Promise<AcademicYearItem> {
     const res = await apiClient.patch(`/v1/academic/years/${id}`, payload);
+    invalidateAcademicCache(['years', 'yearGrades', 'sections', 'facultyMatrix']);
     return unwrapData<AcademicYearItem>(res);
   },
 
   async setCurrentAcademicYear(id: string): Promise<AcademicYearItem> {
     const res = await apiClient.post(`/v1/academic/years/${id}/set-current`);
+    invalidateAcademicCache(['years']);
     return unwrapData<AcademicYearItem>(res);
   },
 
   async archiveAcademicYear(id: string): Promise<AcademicYearItem> {
     const res = await apiClient.post(`/v1/academic/years/${id}/archive`);
+    invalidateAcademicCache(['years', 'facultyMatrix']);
     return unwrapData<AcademicYearItem>(res);
   },
 
@@ -657,8 +733,11 @@ export const AcademicManagementService = {
     page?: number;
     limit?: number;
   }): Promise<PaginatedResult<GradeItem>> {
-    const res = await apiClient.get('/v1/academic/grades', { params });
-    return unwrapList<GradeItem>(res);
+    const key = buildCacheKey('grades', params);
+    return cachedAcademicRead(key, async () => {
+      const res = await apiClient.get('/v1/academic/grades', { params });
+      return unwrapList<GradeItem>(res);
+    });
   },
 
   async createGrade(payload: {
@@ -669,6 +748,7 @@ export const AcademicManagementService = {
     is_active?: boolean;
   }): Promise<GradeItem> {
     const res = await apiClient.post('/v1/academic/grades', payload);
+    invalidateAcademicCache(['grades', 'yearGrades', 'facultyMatrix']);
     return unwrapData<GradeItem>(res);
   },
 
@@ -683,12 +763,16 @@ export const AcademicManagementService = {
     }>,
   ): Promise<GradeItem> {
     const res = await apiClient.patch(`/v1/academic/grades/${id}`, payload);
+    invalidateAcademicCache(['grades', 'yearGrades', 'sections', 'facultyMatrix']);
     return unwrapData<GradeItem>(res);
   },
 
   async listYearGrades(academicYearId: string): Promise<AcademicYearGradeItem[]> {
-    const res = await apiClient.get(`/v1/academic/years/${academicYearId}/grades`);
-    return unwrapList<AcademicYearGradeItem>(res).items;
+    const key = buildCacheKey('yearGrades', academicYearId);
+    return cachedAcademicRead(key, async () => {
+      const res = await apiClient.get(`/v1/academic/years/${academicYearId}/grades`);
+      return unwrapList<AcademicYearGradeItem>(res).items;
+    });
   },
 
   async createYearGrade(
@@ -696,6 +780,7 @@ export const AcademicManagementService = {
     payload: { grade_id: string; intake_capacity?: number | null; is_active?: boolean },
   ): Promise<AcademicYearGradeItem> {
     const res = await apiClient.post(`/v1/academic/years/${academicYearId}/grades`, payload);
+    invalidateAcademicCache(['yearGrades', 'facultyMatrix']);
     return unwrapData<AcademicYearGradeItem>(res);
   },
 
@@ -704,11 +789,13 @@ export const AcademicManagementService = {
     payload: { intake_capacity?: number | null; is_active?: boolean },
   ): Promise<AcademicYearGradeItem> {
     const res = await apiClient.patch(`/v1/academic/year-grades/${id}`, payload);
+    invalidateAcademicCache(['yearGrades', 'sections', 'facultyMatrix']);
     return unwrapData<AcademicYearGradeItem>(res);
   },
 
   async deleteYearGrade(id: string): Promise<void> {
     await apiClient.delete(`/v1/academic/year-grades/${id}`);
+    invalidateAcademicCache(['yearGrades', 'sections', 'facultyMatrix']);
   },
 
   async listSections(params?: {
@@ -719,8 +806,11 @@ export const AcademicManagementService = {
     page?: number;
     limit?: number;
   }): Promise<PaginatedResult<SectionItem>> {
-    const res = await apiClient.get('/v1/academic/sections', { params });
-    return unwrapList<SectionItem>(res);
+    const key = buildCacheKey('sections', params);
+    return cachedAcademicRead(key, async () => {
+      const res = await apiClient.get('/v1/academic/sections', { params });
+      return unwrapList<SectionItem>(res);
+    });
   },
 
   async createSection(payload: {
@@ -731,7 +821,30 @@ export const AcademicManagementService = {
     class_teacher_id?: string | null;
   }): Promise<SectionItem> {
     const res = await apiClient.post('/v1/academic/sections', payload);
+    invalidateAcademicCache(['sections', 'yearGrades', 'facultyMatrix']);
     return unwrapData<SectionItem>(res);
+  },
+
+  async getNextSectionNames(
+    academicYearGradeId: string,
+    count = 1,
+  ): Promise<{ next_names: string[]; existing_names: string[] }> {
+    const res = await apiClient.get('/v1/academic/sections/next-names', {
+      params: { academic_year_grade_id: academicYearGradeId, count },
+    });
+    return unwrapData<{ next_names: string[]; existing_names: string[] }>(res);
+  },
+
+  async bulkCreateSections(payload: {
+    academic_year_grade_id: string;
+    count: number;
+    section_names?: string[];
+    capacity?: number | null;
+    is_active?: boolean;
+  }): Promise<{ created_count: number; sections: SectionItem[] }> {
+    const res = await apiClient.post('/v1/academic/sections/bulk', payload);
+    invalidateAcademicCache(['sections', 'yearGrades', 'facultyMatrix']);
+    return unwrapData<{ created_count: number; sections: SectionItem[] }>(res);
   },
 
   async updateSection(
@@ -744,17 +857,20 @@ export const AcademicManagementService = {
     }>,
   ): Promise<SectionItem> {
     const res = await apiClient.patch(`/v1/academic/sections/${id}`, payload);
+    invalidateAcademicCache(['sections', 'yearGrades', 'facultyMatrix']);
     return unwrapData<SectionItem>(res);
   },
 
   async deleteSection(id: string): Promise<void> {
     await apiClient.delete(`/v1/academic/sections/${id}`);
+    invalidateAcademicCache(['sections', 'yearGrades', 'facultyMatrix']);
   },
 
   async assignClassTeacher(sectionId: string, staffId: string | null): Promise<SectionItem> {
     const res = await apiClient.patch(`/v1/academic/sections/${sectionId}/class-teacher`, {
       staff_id: staffId,
     });
+    invalidateAcademicCache(['sections', 'yearGrades', 'facultyMatrix']);
     return unwrapData<SectionItem>(res);
   },
 
@@ -767,11 +883,13 @@ export const AcademicManagementService = {
   },
 
   async listStaffDirectory(): Promise<any[]> {
-    const res = await apiClient.get('/v1/staff', { params: { limit: 100 } });
-    const data = unwrapData<any>(res);
-    if (Array.isArray(data)) return data;
-    if (Array.isArray(data?.items)) return data.items;
-    return [];
+    return cachedAcademicRead(buildCacheKey('staff', 'directory'), async () => {
+      const res = await apiClient.get('/v1/staff', { params: { pageSize: 100 } });
+      const data = unwrapData<any>(res);
+      if (Array.isArray(data)) return data;
+      if (Array.isArray(data?.items)) return data.items;
+      return [];
+    });
   },
 
   // Subjects & Catalog
@@ -782,8 +900,11 @@ export const AcademicManagementService = {
     page?: number;
     limit?: number;
   }): Promise<PaginatedResult<SubjectItem>> {
-    const res = await apiClient.get('/v1/academic/subjects', { params });
-    return unwrapList<SubjectItem>(res);
+    const key = buildCacheKey('subjects', params);
+    return cachedAcademicRead(key, async () => {
+      const res = await apiClient.get('/v1/academic/subjects', { params });
+      return unwrapList<SubjectItem>(res);
+    });
   },
 
   async listSubjectCategories(): Promise<SubjectCategoryItem[]> {
@@ -1139,5 +1260,158 @@ export const AcademicManagementService = {
   async getReadinessDependencies(academicYearId: string): Promise<ReadinessDependencyGraph> {
     const res = await apiClient.get(`/v1/academic/readiness/${academicYearId}/dependencies`);
     return unwrapData<ReadinessDependencyGraph>(res);
+  },
+
+  // Class Teacher & Subject Teacher Allocation
+  async getFacultyAssignmentMatrix(params?: {
+    academic_year_id?: string;
+    grade_id?: string;
+    academic_year_grade_id?: string;
+    section_id?: string;
+    subject_id?: string;
+    staff_id?: string;
+    status?: 'all' | 'assigned' | 'pending' | 'conflict';
+    search?: string;
+  }): Promise<any> {
+    const key = buildCacheKey('facultyMatrix', params);
+    return cachedAcademicRead(key, async () => {
+      const res = await apiClient.get('/v1/academic/faculty-assignments', { params });
+      return unwrapData<any>(res);
+    });
+  },
+
+  async getEligibleTeachers(search?: string): Promise<any[]> {
+    const key = buildCacheKey('eligibleTeachers', search || '');
+    return cachedAcademicRead(key, async () => {
+      const res = await apiClient.get('/v1/academic/faculty-assignments/teachers', {
+        params: search ? { search } : undefined,
+      });
+      const data = unwrapData<any[]>(res);
+      return Array.isArray(data) ? data : [];
+    });
+  },
+
+  async assignSubjectTeacher(payload: {
+    section_id: string;
+    academic_year_grade_subject_id: string;
+    staff_id: string;
+    assignment_role?: 'primary' | 'co_teacher';
+    is_qualification_override?: boolean;
+    override_reason?: string | null;
+    replace_existing?: boolean;
+  }): Promise<any> {
+    const res = await apiClient.post('/v1/academic/faculty-assignments', payload);
+    invalidateAcademicCache(['facultyMatrix', 'sections']);
+    return unwrapData<any>(res);
+  },
+
+  async updateSubjectTeacher(
+    assignmentId: string,
+    payload: {
+      staff_id?: string;
+      assignment_role?: 'primary' | 'co_teacher';
+      is_qualification_override?: boolean;
+      override_reason?: string | null;
+      is_active?: boolean;
+    },
+  ): Promise<any> {
+    const res = await apiClient.patch(`/v1/academic/faculty-assignments/${assignmentId}`, payload);
+    invalidateAcademicCache(['facultyMatrix', 'sections']);
+    return unwrapData<any>(res);
+  },
+
+  async removeSubjectTeacher(assignmentId: string): Promise<void> {
+    await apiClient.delete(`/v1/academic/faculty-assignments/${assignmentId}`);
+    invalidateAcademicCache(['facultyMatrix', 'sections']);
+  },
+
+  async bulkSaveFacultyAssignments(payload: {
+    academic_year_id: string;
+    confirm_overwrite?: boolean;
+    class_teacher_assignments: Array<{ section_id: string; staff_id: string | null }>;
+    subject_teacher_assignments: Array<{
+      section_id: string;
+      academic_year_grade_subject_id: string;
+      staff_id: string | null;
+      assignment_role?: 'primary' | 'co_teacher';
+      is_qualification_override?: boolean;
+      override_reason?: string | null;
+    }>;
+  }): Promise<{ classTeachersUpdated: number; subjectTeachersUpdated: number }> {
+    const res = await apiClient.post('/v1/academic/faculty-assignments/bulk', payload);
+    invalidateAcademicCache(['facultyMatrix', 'sections', 'yearGrades']);
+    return unwrapData<{ classTeachersUpdated: number; subjectTeachersUpdated: number }>(res);
+  },
+
+  async cleanupDuplicateFacultyAssignments(
+    academicYearId: string,
+  ): Promise<{ deactivated_count: number }> {
+    const res = await apiClient.post('/v1/academic/faculty-assignments/cleanup-duplicates', {
+      academic_year_id: academicYearId,
+    });
+    invalidateAcademicCache(['facultyMatrix']);
+    return unwrapData<{ deactivated_count: number }>(res);
+  },
+
+  async mapGradeSubject(
+    academicYearGradeId: string,
+    payload: {
+      subject_id: string;
+      subject_requirement?: 'mandatory' | 'optional' | 'elective';
+      weekly_periods?: number | null;
+    },
+  ): Promise<any> {
+    const res = await apiClient.post(
+      `/v1/academic/year-grades/${academicYearGradeId}/subjects`,
+      payload,
+    );
+    invalidateAcademicCache(['facultyMatrix', 'yearGrades']);
+    return unwrapData<any>(res);
+  },
+
+  async bulkMapGradeSubjects(payload: {
+    target_academic_year_grade_ids: string[];
+    subject_ids: string[];
+    mode?: 'add_missing' | 'replace';
+    confirm_replace?: boolean;
+    subject_requirement?: 'mandatory' | 'optional' | 'elective';
+    weekly_periods?: number | null;
+  }): Promise<{
+    target_count: number;
+    added_count: number;
+    reactivated_count: number;
+    skipped_existing_count: number;
+    removed_count: number;
+  }> {
+    const res = await apiClient.post('/v1/academic/year-grades/subjects/bulk', payload);
+    invalidateAcademicCache(['facultyMatrix', 'yearGrades']);
+    return unwrapData(res);
+  },
+
+  async copyGradeSubjects(
+    sourceAcademicYearGradeId: string,
+    payload: {
+      target_academic_year_grade_ids: string[];
+      mode?: 'add_missing' | 'replace';
+      confirm_replace?: boolean;
+    },
+  ): Promise<{
+    target_count: number;
+    added_count: number;
+    reactivated_count: number;
+    skipped_existing_count: number;
+    removed_count: number;
+  }> {
+    const res = await apiClient.post(
+      `/v1/academic/year-grades/${sourceAcademicYearGradeId}/subjects/copy`,
+      payload,
+    );
+    invalidateAcademicCache(['facultyMatrix', 'yearGrades']);
+    return unwrapData(res);
+  },
+
+  async removeGradeSubject(academicYearGradeId: string, aygsId: string): Promise<void> {
+    await apiClient.delete(`/v1/academic/year-grades/${academicYearGradeId}/subjects/${aygsId}`);
+    invalidateAcademicCache(['facultyMatrix', 'yearGrades']);
   },
 };

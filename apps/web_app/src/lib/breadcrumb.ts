@@ -149,6 +149,7 @@ export const parseBreadcrumbs = (pathname: string): BreadcrumbItem[] => {
       dashboard: 'Academic Overview',
       structure: 'Years & Structure',
       classes: 'Grades & Sections',
+      'teacher-allocation': 'Teacher Allocation',
       subjects: 'Subjects & Catalog',
       faculty: 'Faculty Scheduling & Workload',
       timetable: 'Timetable Master',

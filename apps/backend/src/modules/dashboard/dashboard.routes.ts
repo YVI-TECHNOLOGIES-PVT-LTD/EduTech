@@ -219,18 +219,38 @@ dashboardRouter.get(
     }
 
     try {
-      // Sections Handled: Count sections where class_teacher staff has this user_id
-      const sectionsCount = await prisma.sections.count({
-        where: {
-          staff: {
-            user_id: userId,
+      // Sections Handled: Union of class-teacher sections and active subject-teacher sections
+      const [classTeacherSections, subjectAssignments] = await Promise.all([
+        prisma.sections.findMany({
+          where: {
+            staff: {
+              user_id: userId,
+              is_active: true,
+            },
+            is_active: true,
           },
-          is_active: true,
-        },
-      });
+          select: { section_id: true },
+        }),
+        prisma.section_subject_faculty_assignments.findMany({
+          where: {
+            staff: {
+              user_id: userId,
+              is_active: true,
+            },
+            is_active: true,
+            sections: { is_active: true },
+          },
+          select: { section_id: true },
+        }),
+      ]);
+
+      const distinctSectionIds = new Set<string>([
+        ...classTeacherSections.map((s) => s.section_id),
+        ...subjectAssignments.map((a) => a.section_id),
+      ]);
 
       res.json({
-        sections_count: sectionsCount || 0,
+        sections_count: distinctSectionIds.size,
         classes_today: 0,
       });
     } catch (err: any) {

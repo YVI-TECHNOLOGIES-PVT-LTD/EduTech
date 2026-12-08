@@ -6,12 +6,12 @@ export const createSectionSchema = z.object({
     .string({ required_error: 'Section name is required' })
     .trim()
     .min(1, 'Section name cannot be empty')
-    .max(20, 'Section name must not exceed 20 characters'),
+    .max(10, 'Section name must not exceed 10 characters'),
   class_teacher_id: z.string().uuid('Invalid staff UUID').optional().nullable(),
   room_no: z
     .string()
     .trim()
-    .max(30, 'Room number must not exceed 30 characters')
+    .max(20, 'Room number must not exceed 20 characters')
     .optional()
     .nullable(),
   capacity: z.coerce.number().int().min(1, 'Capacity must be at least 1').optional().nullable(),

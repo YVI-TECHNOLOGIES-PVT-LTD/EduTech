@@ -28,6 +28,11 @@ const FacultyWorkloadPage = React.lazy(() =>
     default: m.FacultyWorkloadPage,
   })),
 );
+const TeacherAllocationPage = React.lazy(() =>
+  import('../modules/academic/pages/TeacherAllocationPage').then((m) => ({
+    default: m.TeacherAllocationPage,
+  })),
+);
 const TimetableMasterPage = React.lazy(() =>
   import('../modules/academic/pages/TimetableMasterPage').then((m) => ({
     default: m.TimetableMasterPage,
@@ -1291,6 +1296,13 @@ export const ROUTE_REGISTRY: RouteConfig[] = [
     element: <GradesAndSectionsPage />,
     layout: 'dashboard',
     permission: 'ACADEMIC_VIEW',
+    guardType: 'admin',
+  },
+  {
+    path: 'academic/teacher-allocation',
+    element: <TeacherAllocationPage />,
+    layout: 'dashboard',
+    permission: 'ACADEMIC_SETUP',
     guardType: 'admin',
   },
   {

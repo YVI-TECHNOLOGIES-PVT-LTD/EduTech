@@ -5,6 +5,7 @@ import { checkIdempotency } from '../../../middlewares/idempotency.middleware';
 import { AcademicYearController } from '../controllers/academic-year.controller';
 import { GradeController } from '../controllers/grade.controller';
 import { SectionController } from '../controllers/section.controller';
+import { FacultyAssignmentController } from '../controllers/faculty-assignment.controller';
 import { AcademicYearGradeController } from '../controllers/academic-year-grade.controller';
 import { AcademicDashboardController } from '../controllers/academic-dashboard.controller';
 import { BoardController } from '../controllers/board.controller';
@@ -650,6 +651,77 @@ academicRouter.patch(
   SectionController.assignClassTeacher,
 );
 
+// ============================================================================
+// MODULE 5B: SUBJECT TEACHER ASSIGNMENT & BULK ALLOCATION
+// ============================================================================
+academicRouter.get(
+  '/faculty-assignments',
+  checkPermission(AcademicPolicy.canView()),
+  FacultyAssignmentController.listMatrix,
+);
+
+academicRouter.get(
+  '/faculty-assignments/teachers',
+  checkPermission(AcademicPolicy.canView()),
+  FacultyAssignmentController.listEligibleTeachers,
+);
+
+academicRouter.post(
+  '/faculty-assignments',
+  checkPermission(AcademicPolicy.canAssignFaculty()),
+  checkIdempotency,
+  FacultyAssignmentController.assignSubjectTeacher,
+);
+
+academicRouter.post(
+  '/faculty-assignments/bulk',
+  checkPermission(AcademicPolicy.canAssignFaculty()),
+  checkIdempotency,
+  FacultyAssignmentController.bulkSave,
+);
+
+academicRouter.post(
+  '/faculty-assignments/cleanup-duplicates',
+  checkPermission(AcademicPolicy.canAssignFaculty()),
+  FacultyAssignmentController.cleanupDuplicates,
+);
+
+academicRouter.patch(
+  '/faculty-assignments/:id',
+  checkPermission(AcademicPolicy.canAssignFaculty()),
+  FacultyAssignmentController.updateSubjectTeacher,
+);
+
+academicRouter.delete(
+  '/faculty-assignments/:id',
+  checkPermission(AcademicPolicy.canAssignFaculty()),
+  FacultyAssignmentController.removeSubjectTeacher,
+);
+
+academicRouter.post(
+  '/year-grades/subjects/bulk',
+  checkPermission(AcademicPolicy.canUpdate()),
+  FacultyAssignmentController.bulkMapGradeSubjects,
+);
+
+academicRouter.post(
+  '/year-grades/:academicYearGradeId/subjects/copy',
+  checkPermission(AcademicPolicy.canUpdate()),
+  FacultyAssignmentController.copyGradeSubjects,
+);
+
+academicRouter.post(
+  '/year-grades/:academicYearGradeId/subjects',
+  checkPermission(AcademicPolicy.canUpdate()),
+  FacultyAssignmentController.mapGradeSubject,
+);
+
+academicRouter.delete(
+  '/year-grades/:academicYearGradeId/subjects/:aygsId',
+  checkPermission(AcademicPolicy.canUpdate()),
+  FacultyAssignmentController.removeGradeSubject,
+);
+
 academicRouter.get(
   '/sections',
   checkPermission(AcademicPolicy.canView()),
@@ -661,6 +733,19 @@ academicRouter.post(
   checkPermission(AcademicPolicy.canCreate()),
   checkIdempotency,
   SectionController.create,
+);
+
+academicRouter.post(
+  '/sections/bulk',
+  checkPermission(AcademicPolicy.canCreate()),
+  checkIdempotency,
+  SectionController.bulkCreate,
+);
+
+academicRouter.get(
+  '/sections/next-names',
+  checkPermission(AcademicPolicy.canView()),
+  SectionController.getNextNames,
 );
 
 academicRouter.get(

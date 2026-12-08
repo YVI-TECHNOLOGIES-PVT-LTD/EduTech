@@ -120,23 +120,44 @@ export class FeedVisibilityService {
       return { gradeIds: [], sectionIds: [] };
     }
 
-    const assignedSections = await prismaClient.sections.findMany({
-      where: {
-        class_teacher_id: staff.staff_id,
-        academic_year_grades: { academic_years: { org_id: orgId } },
-      },
-      select: {
-        section_id: true,
-        academic_year_grade_id: true,
-      },
-    });
+    const [classTeacherSections, subjectTeacherAssignments] = await Promise.all([
+      prismaClient.sections.findMany({
+        where: {
+          class_teacher_id: staff.staff_id,
+          is_active: true,
+          academic_year_grades: { academic_years: { org_id: orgId } },
+        },
+        select: {
+          section_id: true,
+          academic_year_grade_id: true,
+        },
+      }),
+      prismaClient.section_subject_faculty_assignments.findMany({
+        where: {
+          staff_id: staff.staff_id,
+          is_active: true,
+          sections: {
+            is_active: true,
+            academic_year_grades: { academic_years: { org_id: orgId } },
+          },
+        },
+        select: {
+          section_id: true,
+          sections: { select: { academic_year_grade_id: true } },
+        },
+      }),
+    ]);
 
     const gradeIds = new Set<string>();
     const sectionIds = new Set<string>();
 
-    for (const s of assignedSections) {
+    for (const s of classTeacherSections) {
       if (s.academic_year_grade_id) gradeIds.add(s.academic_year_grade_id);
       if (s.section_id) sectionIds.add(s.section_id);
+    }
+    for (const sa of subjectTeacherAssignments) {
+      if (sa.section_id) sectionIds.add(sa.section_id);
+      if (sa.sections?.academic_year_grade_id) gradeIds.add(sa.sections.academic_year_grade_id);
     }
 
     return {

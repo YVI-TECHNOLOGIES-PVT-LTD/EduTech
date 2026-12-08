@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { SectionService } from '../services/section.service';
 import { createSectionSchema } from '../dto/request/create-section.dto';
+import { bulkCreateSectionsSchema } from '../dto/request/bulk-create-sections.dto';
 import { updateSectionSchema } from '../dto/request/update-section.dto';
 import { assignClassTeacherSchema } from '../dto/request/assign-class-teacher.dto';
 import { listSectionsSchema } from '../dto/request/search-academic.dto';
@@ -38,6 +39,87 @@ export class SectionController {
       const userId = extractUserId(req);
       const result = await SectionService.createSection(orgId, parsed.data, userId);
       return ResponseHelper.sendSuccess(res, result, undefined, 201);
+    } catch (error: any) {
+      if (error instanceof AcademicError) {
+        return ResponseHelper.sendError(
+          res,
+          error.message,
+          error.statusCode,
+          error.code,
+          error.details,
+        );
+      }
+      return ResponseHelper.sendError(
+        res,
+        error.message || 'Internal server error',
+        500,
+        'INTERNAL_ERROR',
+      );
+    }
+  }
+
+  static async bulkCreate(req: Request, res: Response) {
+    try {
+      const orgId = extractOrgId(req);
+      const parsed = bulkCreateSectionsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return ResponseHelper.sendError(
+          res,
+          'Validation failed',
+          400,
+          'VALIDATION_FAILED',
+          parsed.error.format(),
+        );
+      }
+
+      const userId = extractUserId(req);
+      const result = await SectionService.bulkCreateSections(orgId, parsed.data, userId);
+      return ResponseHelper.sendSuccess(res, result, undefined, 201);
+    } catch (error: any) {
+      if (error instanceof AcademicError) {
+        return ResponseHelper.sendError(
+          res,
+          error.message,
+          error.statusCode,
+          error.code,
+          error.details,
+        );
+      }
+      return ResponseHelper.sendError(
+        res,
+        error.message || 'Internal server error',
+        500,
+        'INTERNAL_ERROR',
+      );
+    }
+  }
+
+  static async getNextNames(req: Request, res: Response) {
+    try {
+      const orgId = extractOrgId(req);
+      const academicYearGradeId = String(req.query.academic_year_grade_id || '');
+      if (
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(academicYearGradeId)
+      ) {
+        return ResponseHelper.sendError(
+          res,
+          'Valid academic_year_grade_id UUID is required',
+          400,
+          'VALIDATION_FAILED',
+        );
+      }
+      const count = req.query.count !== undefined ? Number(req.query.count) : 1;
+      if (!Number.isInteger(count) || count < 1 || count > 50) {
+        return ResponseHelper.sendError(
+          res,
+          'count must be an integer between 1 and 50',
+          400,
+          'VALIDATION_FAILED',
+        );
+      }
+
+      const result = await SectionService.getNextSectionNames(orgId, academicYearGradeId, count);
+      return ResponseHelper.sendSuccess(res, result);
     } catch (error: any) {
       if (error instanceof AcademicError) {
         return ResponseHelper.sendError(

@@ -84,8 +84,8 @@ export class AcademicValidator {
     if (!dto.section_name || dto.section_name.trim().length === 0) {
       throw new AcademicValidationError('Section name is required');
     }
-    if (dto.section_name.length > 20) {
-      throw new AcademicValidationError('Section name must not exceed 20 characters');
+    if (dto.section_name.length > 10) {
+      throw new AcademicValidationError('Section name must not exceed 10 characters');
     }
     if (dto.capacity !== undefined && dto.capacity !== null && dto.capacity <= 0) {
       throw new AcademicValidationError('Section capacity must be greater than 0');

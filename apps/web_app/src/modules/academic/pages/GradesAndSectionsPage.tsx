@@ -1,5 +1,16 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Layers, Plus, Trash2, GraduationCap } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Layers,
+  Plus,
+  Trash2,
+  GraduationCap,
+  Pencil,
+  Check,
+  X,
+  Power,
+  CopyPlus,
+  Search,
+} from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,15 +29,22 @@ import {
   AcademicStatusBanner,
   getAcademicStatusBadgeClass,
 } from '../components/AcademicPageHeader';
+import { generateNextSectionNames } from '../utils/section-sequence.util';
 
 export const GradesAndSectionsPage: React.FC = () => {
   const [years, setYears] = useState<AcademicYearItem[]>([]);
-  const [selectedYearId, setSelectedYearId] = useState<string>('');
+  const [selectedYearId, setSelectedYearId] = useState<string>(() => {
+    try {
+      return sessionStorage.getItem('edulyfe:gradesSectionsYearId') || '';
+    } catch {
+      return '';
+    }
+  });
   const [grades, setGrades] = useState<GradeItem[]>([]);
   const [yearGrades, setYearGrades] = useState<AcademicYearGradeItem[]>([]);
   const [sections, setSections] = useState<SectionItem[]>([]);
   const [staffList, setStaffList] = useState<any[]>([]);
-  const [activeTab, setActiveTab] = useState<'sections' | 'offerings' | 'grades'>('sections');
+  const [activeTab, setActiveTab] = useState<'sections' | 'offerings'>('sections');
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,6 +64,25 @@ export const GradesAndSectionsPage: React.FC = () => {
     capacity: '40',
     class_teacher_id: '',
   });
+  const [creationMode, setCreationMode] = useState<'single' | 'bulk'>('single');
+  const [bulkForm, setBulkForm] = useState({
+    academic_year_grade_id: '',
+    count: '4',
+    capacity: '40',
+  });
+  const [suggestedSingleName, setSuggestedSingleName] = useState<string>('');
+  const [bulkPreviewNames, setBulkPreviewNames] = useState<string[]>([]);
+  const [gradeFilter, setGradeFilter] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [sectionSearch, setSectionSearch] = useState<string>('');
+  const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({
+    section_name: '',
+    room_no: '',
+    capacity: '',
+    is_active: true,
+  });
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const loadData = useCallback(async (preferredYearId?: string) => {
     setLoading(true);
@@ -99,6 +136,9 @@ export const GradesAndSectionsPage: React.FC = () => {
 
   const handleYearChange = async (yearId: string) => {
     setSelectedYearId(yearId);
+    try {
+      sessionStorage.setItem('edulyfe:gradesSectionsYearId', yearId);
+    } catch {}
     await loadData(yearId);
   };
 
@@ -152,6 +192,95 @@ export const GradesAndSectionsPage: React.FC = () => {
     }
   };
 
+  const getExistingNamesForOffering = useCallback(
+    (academicYearGradeId: string) =>
+      sections
+        .filter((s) => s.academic_year_grade_id === academicYearGradeId)
+        .map((s) => s.section_name),
+    [sections],
+  );
+
+  // Sync suggested next name for Single Section creation
+  useEffect(() => {
+    const ygId = sectionForm.academic_year_grade_id;
+    if (!ygId) {
+      setSuggestedSingleName('');
+      return;
+    }
+    const localNext = generateNextSectionNames(getExistingNamesForOffering(ygId), 1)[0] || 'A';
+    setSuggestedSingleName(localNext);
+    setSectionForm((prev) =>
+      prev.academic_year_grade_id === ygId && !prev.section_name
+        ? { ...prev, section_name: localNext }
+        : prev,
+    );
+
+    let cancelled = false;
+    AcademicManagementService.getNextSectionNames(ygId, 1)
+      .then((res) => {
+        if (!cancelled && res.next_names?.[0]) {
+          setSuggestedSingleName(res.next_names[0]);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [sectionForm.academic_year_grade_id, getExistingNamesForOffering]);
+
+  // Sync live preview names for Bulk Section creation
+  useEffect(() => {
+    const ygId = bulkForm.academic_year_grade_id;
+    const count = Number(bulkForm.count);
+    if (!ygId || !Number.isInteger(count) || count < 1 || count > 50) {
+      setBulkPreviewNames([]);
+      return;
+    }
+    const localPreview = generateNextSectionNames(getExistingNamesForOffering(ygId), count);
+    setBulkPreviewNames(localPreview);
+
+    let cancelled = false;
+    AcademicManagementService.getNextSectionNames(ygId, count)
+      .then((res) => {
+        if (!cancelled && Array.isArray(res.next_names)) {
+          setBulkPreviewNames(res.next_names);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [bulkForm.academic_year_grade_id, bulkForm.count, getExistingNamesForOffering]);
+
+  const filteredSections = useMemo(() => {
+    const q = sectionSearch.trim().toLowerCase();
+    return sections.filter((sec) => {
+      if (gradeFilter && sec.academic_year_grade_id !== gradeFilter) return false;
+      if (statusFilter === 'active' && !sec.is_active) return false;
+      if (statusFilter === 'inactive' && sec.is_active) return false;
+      if (q) {
+        const hay = [
+          sec.grade_name,
+          sec.grade_code,
+          sec.section_name,
+          sec.room_no,
+          sec.class_teacher_name,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [sections, gradeFilter, statusFilter, sectionSearch]);
+
+  const sectionSummary = useMemo(() => {
+    const activeCount = filteredSections.filter((s) => s.is_active).length;
+    const totalStudents = filteredSections.reduce((sum, s) => sum + (s.student_count ?? 0), 0);
+    return { total: filteredSections.length, active: activeCount, students: totalStudents };
+  }, [filteredSections]);
+
   const handleCreateSection = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sectionForm.academic_year_grade_id || !sectionForm.section_name.trim()) {
@@ -174,12 +303,98 @@ export const GradesAndSectionsPage: React.FC = () => {
         academic_year_grade_id: sectionForm.academic_year_grade_id,
         section_name: '',
         room_no: '',
-        capacity: '40',
+        capacity: sectionForm.capacity || '40',
         class_teacher_id: '',
       });
       await loadData(selectedYearId);
     } catch (err: any) {
       setError(extractAcademicApiError(err, 'Failed to create section'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleBulkCreateSections = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const count = Number(bulkForm.count);
+    if (!bulkForm.academic_year_grade_id) {
+      setError('Select a grade offering for bulk section creation.');
+      return;
+    }
+    if (!Number.isInteger(count) || count < 1 || count > 50) {
+      setError('Number of sections must be a whole number between 1 and 50.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await AcademicManagementService.bulkCreateSections({
+        academic_year_grade_id: bulkForm.academic_year_grade_id,
+        count,
+        section_names: bulkPreviewNames.length === count ? bulkPreviewNames : undefined,
+        capacity: bulkForm.capacity ? Number(bulkForm.capacity) : null,
+      });
+      const createdNames = res.sections.map((s) => s.section_name).join(', ');
+      setSuccess(`Created ${res.created_count} section(s): ${createdNames}.`);
+      await loadData(selectedYearId);
+    } catch (err: any) {
+      setError(extractAcademicApiError(err, 'Failed to bulk create sections'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleStartEdit = (sec: SectionItem) => {
+    setEditingSectionId(sec.section_id);
+    setEditForm({
+      section_name: sec.section_name,
+      room_no: sec.room_no || '',
+      capacity: sec.capacity !== null && sec.capacity !== undefined ? String(sec.capacity) : '',
+      is_active: sec.is_active,
+    });
+    setConfirmDeleteId(null);
+  };
+
+  const handleSaveEdit = async (sectionId: string) => {
+    if (!editForm.section_name.trim()) {
+      setError('Section name cannot be empty.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const updated = await AcademicManagementService.updateSection(sectionId, {
+        section_name: editForm.section_name.trim(),
+        room_no: editForm.room_no.trim() || null,
+        capacity: editForm.capacity ? Number(editForm.capacity) : null,
+        is_active: editForm.is_active,
+      });
+      setSuccess(`Updated Section "${updated.section_name}".`);
+      setEditingSectionId(null);
+      await loadData(selectedYearId);
+    } catch (err: any) {
+      setError(extractAcademicApiError(err, 'Failed to update section'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleActive = async (sec: SectionItem) => {
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const updated = await AcademicManagementService.updateSection(sec.section_id, {
+        is_active: !sec.is_active,
+      });
+      setSuccess(
+        `Section "${updated.section_name}" marked ${updated.is_active ? 'Active' : 'Inactive'}.`,
+      );
+      await loadData(selectedYearId);
+    } catch (err: any) {
+      setError(extractAcademicApiError(err, 'Failed to update section status'));
     } finally {
       setSaving(false);
     }
@@ -207,6 +422,7 @@ export const GradesAndSectionsPage: React.FC = () => {
     try {
       await AcademicManagementService.deleteSection(sectionId);
       setSuccess(`Deleted section "${name}".`);
+      setConfirmDeleteId(null);
       await loadData(selectedYearId);
     } catch (err: any) {
       setError(extractAcademicApiError(err, 'Failed to delete section'));
@@ -221,7 +437,16 @@ export const GradesAndSectionsPage: React.FC = () => {
         title="Grades & Sections"
         subtitle="Manage master grade definitions, academic-year grade offerings, classroom sections, and class teacher assignments."
         icon={Layers}
-        onRefresh={() => loadData(selectedYearId)}
+        onRefresh={() => {
+          AcademicManagementService.clearCache([
+            'years',
+            'grades',
+            'yearGrades',
+            'sections',
+            'staff',
+          ]);
+          loadData(selectedYearId);
+        }}
         loading={loading}
         actions={
           <select
@@ -240,14 +465,15 @@ export const GradesAndSectionsPage: React.FC = () => {
         }
       />
 
-      <AcademicStatusBanner error={error} success={success} />
+      <div className="sticky top-2 z-20">
+        <AcademicStatusBanner error={error} success={success} />
+      </div>
 
       {/* Section Tabs */}
       <div className="flex border-b border-border gap-4">
         {[
           { id: 'sections', label: `Sections & Class Teachers (${sections.length})` },
           { id: 'offerings', label: `Year Grade Offerings (${yearGrades.length})` },
-          { id: 'grades', label: `Master Grades Catalog (${grades.length})` },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -269,149 +495,549 @@ export const GradesAndSectionsPage: React.FC = () => {
           <Card>
             <CardHeader>
               <CardTitle className="text-base font-bold flex items-center gap-2">
-                <Plus className="w-4 h-4 text-indigo-600" />
-                Allocate New Section
+                {creationMode === 'single' ? (
+                  <Plus className="w-4 h-4 text-indigo-600" />
+                ) : (
+                  <CopyPlus className="w-4 h-4 text-indigo-600" />
+                )}
+                Create Sections
               </CardTitle>
               <CardDescription>
-                Create a section under an academic year grade offering.
+                Create a single section or generate multiple alphabetical sections at once.
               </CardDescription>
+              <div
+                role="tablist"
+                aria-label="Section creation mode"
+                className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 mt-2"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={creationMode === 'single'}
+                  onClick={() => setCreationMode('single')}
+                  className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
+                    creationMode === 'single'
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Single Section
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={creationMode === 'bulk'}
+                  onClick={() => setCreationMode('bulk')}
+                  className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
+                    creationMode === 'bulk'
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Multiple Sections
+                </button>
+              </div>
             </CardHeader>
             <CardContent>
-              <form onSubmit={handleCreateSection} className="space-y-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="sec-offering">Grade Offering</Label>
-                  <select
-                    id="sec-offering"
-                    value={sectionForm.academic_year_grade_id}
-                    onChange={(e) =>
-                      setSectionForm((p) => ({ ...p, academic_year_grade_id: e.target.value }))
-                    }
-                    className="w-full h-9 rounded-lg border border-input bg-background px-2.5 text-sm"
-                  >
-                    <option value="">-- Select Grade Offering --</option>
-                    {yearGrades.map((yg) => (
-                      <option key={yg.academic_year_grade_id} value={yg.academic_year_grade_id}>
-                        {yg.grade_name || yg.grade_code}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
+              {creationMode === 'single' ? (
+                <form onSubmit={handleCreateSection} className="space-y-3">
                   <div className="space-y-1.5">
-                    <Label htmlFor="sec-name">Section</Label>
-                    <Input
-                      id="sec-name"
-                      placeholder="e.g. A"
-                      value={sectionForm.section_name}
-                      onChange={(e) =>
-                        setSectionForm((p) => ({ ...p, section_name: e.target.value }))
+                    <Label htmlFor="sec-offering">Grade Offering</Label>
+                    <select
+                      id="sec-offering"
+                      value={sectionForm.academic_year_grade_id}
+                      onChange={(e) => {
+                        const ygId = e.target.value;
+                        const nextName = ygId
+                          ? generateNextSectionNames(getExistingNamesForOffering(ygId), 1)[0] || 'A'
+                          : '';
+                        setSectionForm((p) => ({
+                          ...p,
+                          academic_year_grade_id: ygId,
+                          section_name: nextName,
+                        }));
+                      }}
+                      className="w-full h-9 rounded-lg border border-input bg-background px-2.5 text-sm"
+                    >
+                      <option value="">-- Select Grade Offering --</option>
+                      {yearGrades.map((yg) => (
+                        <option key={yg.academic_year_grade_id} value={yg.academic_year_grade_id}>
+                          {yg.grade_name || yg.grade_code} ({(yg.sections || []).length} existing)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <Label htmlFor="sec-name">Section Name</Label>
+                        {suggestedSingleName &&
+                          sectionForm.section_name.trim().toUpperCase() !== suggestedSingleName && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSectionForm((p) => ({ ...p, section_name: suggestedSingleName }))
+                              }
+                              className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                            >
+                              Use {suggestedSingleName}
+                            </button>
+                          )}
+                      </div>
+                      <Input
+                        id="sec-name"
+                        placeholder={
+                          suggestedSingleName ? `Suggested: ${suggestedSingleName}` : 'e.g. A'
+                        }
+                        maxLength={10}
+                        value={sectionForm.section_name}
+                        onChange={(e) =>
+                          setSectionForm((p) => ({ ...p, section_name: e.target.value }))
+                        }
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="sec-cap">Capacity</Label>
+                      <Input
+                        id="sec-cap"
+                        type="number"
+                        min={1}
+                        value={sectionForm.capacity}
+                        onChange={(e) =>
+                          setSectionForm((p) => ({ ...p, capacity: e.target.value }))
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="sec-room">Room Number</Label>
+                      <Input
+                        id="sec-room"
+                        placeholder="e.g. B-104"
+                        maxLength={20}
+                        value={sectionForm.room_no}
+                        onChange={(e) => setSectionForm((p) => ({ ...p, room_no: e.target.value }))}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="sec-teacher">Class Teacher</Label>
+                      <select
+                        id="sec-teacher"
+                        value={sectionForm.class_teacher_id}
+                        onChange={(e) =>
+                          setSectionForm((p) => ({ ...p, class_teacher_id: e.target.value }))
+                        }
+                        className="w-full h-9 rounded-lg border border-input bg-background px-2 text-xs"
+                      >
+                        <option value="">Unassigned</option>
+                        {staffList.map((st: any) => (
+                          <option key={st.staff_id || st.id} value={st.staff_id || st.id}>
+                            {st.full_name ||
+                              `${st.first_name || ''} ${st.last_name || ''}`.trim() ||
+                              st.email}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={saving}
+                      onClick={() =>
+                        setSectionForm({
+                          academic_year_grade_id: '',
+                          section_name: '',
+                          room_no: '',
+                          capacity: '40',
+                          class_teacher_id: '',
+                        })
                       }
-                    />
+                      className="flex-1"
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="submit"
+                      disabled={saving || yearGrades.length === 0}
+                      className="flex-1"
+                    >
+                      Create Section
+                    </Button>
                   </div>
+                </form>
+              ) : (
+                <form onSubmit={handleBulkCreateSections} className="space-y-3">
                   <div className="space-y-1.5">
-                    <Label htmlFor="sec-cap">Capacity</Label>
-                    <Input
-                      id="sec-cap"
-                      type="number"
-                      min={1}
-                      value={sectionForm.capacity}
-                      onChange={(e) => setSectionForm((p) => ({ ...p, capacity: e.target.value }))}
-                    />
+                    <Label htmlFor="bulk-offering">Grade Offering</Label>
+                    <select
+                      id="bulk-offering"
+                      value={bulkForm.academic_year_grade_id}
+                      onChange={(e) =>
+                        setBulkForm((p) => ({ ...p, academic_year_grade_id: e.target.value }))
+                      }
+                      className="w-full h-9 rounded-lg border border-input bg-background px-2.5 text-sm"
+                    >
+                      <option value="">-- Select Grade Offering --</option>
+                      {yearGrades.map((yg) => (
+                        <option key={yg.academic_year_grade_id} value={yg.academic_year_grade_id}>
+                          {yg.grade_name || yg.grade_code} ({(yg.sections || []).length} existing)
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="sec-room">Room Number</Label>
-                  <Input
-                    id="sec-room"
-                    placeholder="e.g. B-104"
-                    value={sectionForm.room_no}
-                    onChange={(e) => setSectionForm((p) => ({ ...p, room_no: e.target.value }))}
-                  />
-                </div>
-                <Button
-                  type="submit"
-                  disabled={saving || yearGrades.length === 0}
-                  className="w-full"
-                >
-                  Create Section
-                </Button>
-              </form>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="bulk-count">Number of Sections</Label>
+                      <Input
+                        id="bulk-count"
+                        type="number"
+                        min={1}
+                        max={50}
+                        value={bulkForm.count}
+                        onChange={(e) => setBulkForm((p) => ({ ...p, count: e.target.value }))}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="bulk-cap">Default Capacity</Label>
+                      <Input
+                        id="bulk-cap"
+                        type="number"
+                        min={1}
+                        value={bulkForm.capacity}
+                        onChange={(e) => setBulkForm((p) => ({ ...p, capacity: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+
+                  {bulkForm.academic_year_grade_id && (
+                    <div className="rounded-lg border border-border/70 bg-muted/30 p-3 space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-foreground">
+                          Generated Sections Preview
+                        </span>
+                        <span className="text-muted-foreground">
+                          {getExistingNamesForOffering(bulkForm.academic_year_grade_id).length > 0
+                            ? `Existing: ${getExistingNamesForOffering(bulkForm.academic_year_grade_id).join(', ')}`
+                            : 'No existing sections'}
+                        </span>
+                      </div>
+                      {bulkPreviewNames.length > 0 ? (
+                        <div className="max-h-44 overflow-y-auto rounded-md border border-border/60 bg-background">
+                          <table className="w-full text-xs">
+                            <thead className="bg-muted/50 text-muted-foreground">
+                              <tr>
+                                <th className="px-2.5 py-1.5 text-left font-medium">Grade</th>
+                                <th className="px-2.5 py-1.5 text-left font-medium">Section</th>
+                                <th className="px-2.5 py-1.5 text-right font-medium">Status</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-border/50">
+                              {bulkPreviewNames.map((name) => {
+                                const selectedOffering = yearGrades.find(
+                                  (yg) =>
+                                    yg.academic_year_grade_id === bulkForm.academic_year_grade_id,
+                                );
+                                return (
+                                  <tr key={name}>
+                                    <td className="px-2.5 py-1.5 font-medium">
+                                      {selectedOffering?.grade_name ||
+                                        selectedOffering?.grade_code ||
+                                        'Grade'}
+                                    </td>
+                                    <td className="px-2.5 py-1.5 font-bold text-indigo-600">
+                                      {name}
+                                    </td>
+                                    <td className="px-2.5 py-1.5 text-right">
+                                      <Badge
+                                        variant="outline"
+                                        className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200"
+                                      >
+                                        New
+                                      </Badge>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <div className="text-xs text-muted-foreground">
+                          Enter a valid count (1–50) to preview generated section names.
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={saving}
+                      onClick={() =>
+                        setBulkForm({ academic_year_grade_id: '', count: '4', capacity: '40' })
+                      }
+                      className="flex-1"
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="submit"
+                      disabled={
+                        saving ||
+                        yearGrades.length === 0 ||
+                        !bulkForm.academic_year_grade_id ||
+                        bulkPreviewNames.length === 0
+                      }
+                      className="flex-1"
+                    >
+                      Create {bulkPreviewNames.length || ''} Sections
+                    </Button>
+                  </div>
+                </form>
+              )}
             </CardContent>
           </Card>
 
           <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle className="text-base font-bold">Configured Sections</CardTitle>
-              <CardDescription>
-                Assign class teachers and inspect section capacities.
-              </CardDescription>
+            <CardHeader className="space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-base font-bold">Configured Sections</CardTitle>
+                  <CardDescription>
+                    {sectionSummary.total} section(s) · {sectionSummary.active} active ·{' '}
+                    {sectionSummary.students} enrolled student(s)
+                  </CardDescription>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <select
+                  aria-label="Filter sections by grade"
+                  value={gradeFilter}
+                  onChange={(e) => setGradeFilter(e.target.value)}
+                  className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs"
+                >
+                  <option value="">All Grades</option>
+                  {yearGrades.map((yg) => (
+                    <option key={yg.academic_year_grade_id} value={yg.academic_year_grade_id}>
+                      {yg.grade_name || yg.grade_code}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Filter sections by status"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as any)}
+                  className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs"
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="active">Active Only</option>
+                  <option value="inactive">Inactive Only</option>
+                </select>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
+                  <Input
+                    aria-label="Search sections"
+                    placeholder="Search section, room, teacher..."
+                    value={sectionSearch}
+                    onChange={(e) => setSectionSearch(e.target.value)}
+                    className="h-8 pl-8 text-xs"
+                  />
+                </div>
+              </div>
             </CardHeader>
             <CardContent className="space-y-3">
-              {sections.length === 0 ? (
+              {filteredSections.length === 0 ? (
                 <div className="py-10 text-center text-sm text-muted-foreground">
-                  {loading
-                    ? 'Loading sections...'
-                    : 'No sections found for the selected academic year.'}
+                  {loading ? 'Loading sections...' : 'No sections found for the selected filters.'}
                 </div>
               ) : (
-                sections.map((sec) => (
-                  <div
-                    key={sec.section_id}
-                    className="p-3.5 rounded-xl border border-border/70 flex flex-col md:flex-row md:items-center justify-between gap-3"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-sm">
-                          {sec.grade_name || 'Grade'} — Section {sec.section_name}
-                        </span>
-                        <Badge
-                          variant="outline"
-                          className={getAcademicStatusBadgeClass(
-                            sec.is_active ? 'active' : 'draft',
+                filteredSections.map((sec) => {
+                  const isEditing = editingSectionId === sec.section_id;
+                  const isConfirmingDelete = confirmDeleteId === sec.section_id;
+
+                  return (
+                    <div
+                      key={sec.section_id}
+                      className="p-3.5 rounded-xl border border-border/70 space-y-2.5"
+                    >
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-sm">
+                              {sec.grade_name || 'Grade'} — Section {sec.section_name}
+                            </span>
+                            <Badge
+                              variant="outline"
+                              className={getAcademicStatusBadgeClass(
+                                sec.is_active ? 'active' : 'draft',
+                              )}
+                            >
+                              {sec.is_active ? 'Active' : 'Inactive'}
+                            </Badge>
+                          </div>
+                          <div className="text-xs text-muted-foreground mt-0.5">
+                            Students: {sec.student_count ?? 0}
+                            {sec.capacity ? ` / ${sec.capacity}` : ''} · Room: {sec.room_no || '—'}{' '}
+                            · Class Teacher:{' '}
+                            <span className="font-semibold text-foreground">
+                              {sec.class_teacher_name || 'Unassigned'}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {staffList.length > 0 ? (
+                            <select
+                              aria-label={`Assign class teacher for Section ${sec.section_name}`}
+                              value={sec.class_teacher_id || ''}
+                              disabled={saving}
+                              onChange={(e) => handleAssignTeacher(sec.section_id, e.target.value)}
+                              className="h-8 rounded-lg border border-input bg-background px-2 text-xs max-w-[170px]"
+                            >
+                              <option value="">Unassigned</option>
+                              {staffList.map((st: any) => (
+                                <option key={st.staff_id || st.id} value={st.staff_id || st.id}>
+                                  {st.full_name ||
+                                    `${st.first_name || ''} ${st.last_name || ''}`.trim() ||
+                                    st.email}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">
+                              No active staff
+                            </span>
                           )}
-                        >
-                          {sec.is_active ? 'Active' : 'Inactive'}
-                        </Badge>
+                          <Button
+                            type="button"
+                            size="icon-sm"
+                            variant="ghost"
+                            disabled={saving}
+                            onClick={() =>
+                              isEditing ? setEditingSectionId(null) : handleStartEdit(sec)
+                            }
+                            title="Edit section"
+                          >
+                            <Pencil className="w-4 h-4 text-slate-600" />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon-sm"
+                            variant="ghost"
+                            disabled={saving}
+                            onClick={() => handleToggleActive(sec)}
+                            title={sec.is_active ? 'Deactivate section' : 'Activate section'}
+                          >
+                            <Power
+                              className={`w-4 h-4 ${sec.is_active ? 'text-amber-600' : 'text-emerald-600'}`}
+                            />
+                          </Button>
+                          {isConfirmingDelete ? (
+                            <div className="flex items-center gap-1">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="destructive"
+                                disabled={saving}
+                                onClick={() =>
+                                  handleDeleteSection(sec.section_id, sec.section_name)
+                                }
+                                className="h-7 px-2 text-xs"
+                              >
+                                Confirm
+                              </Button>
+                              <Button
+                                type="button"
+                                size="icon-sm"
+                                variant="ghost"
+                                disabled={saving}
+                                onClick={() => setConfirmDeleteId(null)}
+                                title="Cancel delete"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </Button>
+                            </div>
+                          ) : (
+                            <Button
+                              type="button"
+                              size="icon-sm"
+                              variant="ghost"
+                              disabled={saving}
+                              onClick={() => setConfirmDeleteId(sec.section_id)}
+                              title="Delete section"
+                            >
+                              <Trash2 className="w-4 h-4 text-red-500" />
+                            </Button>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-xs text-muted-foreground mt-0.5">
-                        Room: {sec.room_no || '—'} · Capacity: {sec.capacity ?? '—'} · Class
-                        Teacher:{' '}
-                        <span className="font-semibold text-foreground">
-                          {sec.class_teacher_name || 'Unassigned'}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {staffList.length > 0 && (
-                        <select
-                          aria-label={`Assign class teacher for Section ${sec.section_name}`}
-                          value={sec.class_teacher_id || ''}
-                          disabled={saving}
-                          onChange={(e) => handleAssignTeacher(sec.section_id, e.target.value)}
-                          className="h-8 rounded-lg border border-input bg-background px-2 text-xs max-w-[180px]"
-                        >
-                          <option value="">Unassigned</option>
-                          {staffList.map((st: any) => (
-                            <option key={st.staff_id || st.id} value={st.staff_id || st.id}>
-                              {st.full_name ||
-                                `${st.first_name || ''} ${st.last_name || ''}`.trim() ||
-                                st.email}
-                            </option>
-                          ))}
-                        </select>
+
+                      {isEditing && (
+                        <div className="pt-2 border-t border-border/60 grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+                          <div className="space-y-1">
+                            <Label className="text-[11px]">Section Name</Label>
+                            <Input
+                              value={editForm.section_name}
+                              maxLength={10}
+                              onChange={(e) =>
+                                setEditForm((p) => ({ ...p, section_name: e.target.value }))
+                              }
+                              className="h-8 text-xs"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-[11px]">Room No</Label>
+                            <Input
+                              value={editForm.room_no}
+                              maxLength={20}
+                              onChange={(e) =>
+                                setEditForm((p) => ({ ...p, room_no: e.target.value }))
+                              }
+                              className="h-8 text-xs"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-[11px]">Capacity</Label>
+                            <Input
+                              type="number"
+                              min={1}
+                              value={editForm.capacity}
+                              onChange={(e) =>
+                                setEditForm((p) => ({ ...p, capacity: e.target.value }))
+                              }
+                              className="h-8 text-xs"
+                            />
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={saving}
+                              onClick={() => handleSaveEdit(sec.section_id)}
+                              className="h-8 flex-1 text-xs"
+                            >
+                              <Check className="w-3.5 h-3.5 mr-1" />
+                              Save
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={saving}
+                              onClick={() => setEditingSectionId(null)}
+                              className="h-8 text-xs"
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        </div>
                       )}
-                      <Button
-                        type="button"
-                        size="icon-sm"
-                        variant="ghost"
-                        onClick={() => handleDeleteSection(sec.section_id, sec.section_name)}
-                        title="Delete section"
-                      >
-                        <Trash2 className="w-4 h-4 text-red-500" />
-                      </Button>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </CardContent>
           </Card>
@@ -493,88 +1119,6 @@ export const GradesAndSectionsPage: React.FC = () => {
                   </div>
                 ))
               )}
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {activeTab === 'grades' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base font-bold flex items-center gap-2">
-                <GraduationCap className="w-4 h-4 text-indigo-600" />
-                Create Master Grade
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleCreateGrade} className="space-y-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="g-code">Grade Code</Label>
-                  <Input
-                    id="g-code"
-                    placeholder="e.g. G10"
-                    value={gradeForm.grade_code}
-                    onChange={(e) => setGradeForm((p) => ({ ...p, grade_code: e.target.value }))}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="g-name">Grade Name</Label>
-                  <Input
-                    id="g-name"
-                    placeholder="e.g. Grade 10"
-                    value={gradeForm.grade_name}
-                    onChange={(e) => setGradeForm((p) => ({ ...p, grade_name: e.target.value }))}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="g-board">Board</Label>
-                    <Input
-                      id="g-board"
-                      value={gradeForm.board}
-                      onChange={(e) => setGradeForm((p) => ({ ...p, board: e.target.value }))}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="g-order">Order</Label>
-                    <Input
-                      id="g-order"
-                      type="number"
-                      min={1}
-                      value={gradeForm.display_order}
-                      onChange={(e) =>
-                        setGradeForm((p) => ({ ...p, display_order: e.target.value }))
-                      }
-                    />
-                  </div>
-                </div>
-                <Button type="submit" disabled={saving} className="w-full">
-                  Create Grade
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
-
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle className="text-base font-bold">Master Grades Directory</CardTitle>
-            </CardHeader>
-            <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {(Array.isArray(grades) ? grades : []).map((g) => (
-                <div
-                  key={g.grade_id}
-                  className="p-3.5 rounded-xl border border-border/70 flex items-center justify-between"
-                >
-                  <div>
-                    <div className="text-[10px] font-bold uppercase text-indigo-600">
-                      {g.grade_code} {g.board ? `· ${g.board}` : ''}
-                    </div>
-                    <div className="font-bold text-sm">{g.grade_name}</div>
-                  </div>
-                  <Badge variant="outline">#{g.display_order}</Badge>
-                </div>
-              ))}
             </CardContent>
           </Card>
         </div>

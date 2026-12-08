@@ -10,4 +10,10 @@ export interface SectionResponseDto {
   created_at: string;
   updated_at: string;
   class_teacher_name?: string | null;
+  grade_id?: string;
+  grade_name?: string;
+  grade_code?: string;
+  academic_year_id?: string;
+  academic_year_name?: string;
+  student_count?: number;
 }

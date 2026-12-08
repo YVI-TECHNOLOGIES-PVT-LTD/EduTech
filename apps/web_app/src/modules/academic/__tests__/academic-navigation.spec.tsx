@@ -65,6 +65,15 @@ export const EXPECTED_ACADEMIC_ITEMS: AcademicRouteExpectation[] = [
     breadcrumbTitle: 'Grades & Sections',
   },
   {
+    navId: 'adm_acad_teacher_allocation',
+    sidebarTitle: 'Teacher Allocation',
+    url: '/app/academic/teacher-allocation',
+    registryPath: 'academic/teacher-allocation',
+    testId: 'academic-teacher-allocation-page',
+    pageHeading: 'Teacher Allocation',
+    breadcrumbTitle: 'Teacher Allocation',
+  },
+  {
     navId: 'adm_acad_subjects',
     sidebarTitle: 'Subjects & Catalog',
     url: '/app/academic/subjects',

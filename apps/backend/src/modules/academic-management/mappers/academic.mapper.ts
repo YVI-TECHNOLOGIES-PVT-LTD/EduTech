@@ -71,6 +71,18 @@ export class AcademicMapper {
         ? new Date(record.updated_at).toISOString()
         : new Date().toISOString(),
       class_teacher_name: teacherName,
+      grade_id:
+        record.academic_year_grades?.grade_id || record.academic_year_grades?.grades?.grade_id,
+      grade_name: record.academic_year_grades?.grades?.grade_name,
+      grade_code: record.academic_year_grades?.grades?.grade_code,
+      academic_year_id:
+        record.academic_year_grades?.academic_year_id ||
+        record.academic_year_grades?.academic_years?.academic_year_id,
+      academic_year_name: record.academic_year_grades?.academic_years?.academic_year_name,
+      student_count:
+        record._count?.student_enrollments !== undefined
+          ? Number(record._count.student_enrollments)
+          : undefined,
     };
   }
 

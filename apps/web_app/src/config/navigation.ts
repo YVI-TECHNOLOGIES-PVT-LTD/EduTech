@@ -736,6 +736,12 @@ export const ADMIN_NAVIGATION: NavigationGroup[] = [
             icon: Layers,
           },
           {
+            id: 'adm_acad_teacher_allocation',
+            title: 'Teacher Allocation',
+            url: '/app/academic/teacher-allocation',
+            icon: UserCheck,
+          },
+          {
             id: 'adm_acad_subjects',
             title: 'Subjects & Catalog',
             url: '/app/academic/subjects',

@@ -35,6 +35,11 @@ export class SectionRepository {
             designations: true,
           },
         },
+        _count: {
+          select: {
+            student_enrollments: { where: { status: 'active' } },
+          },
+        },
       },
     });
   }
@@ -70,6 +75,11 @@ export class SectionRepository {
           include: {
             users_staff_user_idTousers: true,
             designations: true,
+          },
+        },
+        _count: {
+          select: {
+            student_enrollments: { where: { status: 'active' } },
           },
         },
       },
@@ -126,6 +136,11 @@ export class SectionRepository {
               designations: true,
             },
           },
+          _count: {
+            select: {
+              student_enrollments: { where: { status: 'active' } },
+            },
+          },
         },
       }),
       db.sections.count({ where }),
@@ -159,6 +174,11 @@ export class SectionRepository {
           include: {
             users_staff_user_idTousers: true,
             designations: true,
+          },
+        },
+        _count: {
+          select: {
+            student_enrollments: { where: { status: 'active' } },
           },
         },
       },
@@ -195,6 +215,11 @@ export class SectionRepository {
             designations: true,
           },
         },
+        _count: {
+          select: {
+            student_enrollments: { where: { status: 'active' } },
+          },
+        },
       },
     });
   }
@@ -225,6 +250,11 @@ export class SectionRepository {
             designations: true,
           },
         },
+        _count: {
+          select: {
+            student_enrollments: { where: { status: 'active' } },
+          },
+        },
       },
     });
   }
@@ -233,6 +263,30 @@ export class SectionRepository {
     return db.student_enrollments.count({
       where: { section_id },
     });
+  }
+
+  static async countDependencies(section_id: string): Promise<{
+    enrollments: number;
+    timetableEntries: number;
+    classroomSessions: number;
+    facultyAssignments: number;
+    assessments: number;
+  }> {
+    const [enrollments, timetableEntries, classroomSessions, facultyAssignments, assessments] =
+      await Promise.all([
+        db.student_enrollments.count({ where: { section_id } }),
+        db.timetable_entries.count({ where: { section_id } }),
+        db.classroom_sessions.count({ where: { section_id } }),
+        db.section_subject_faculty_assignments.count({ where: { section_id } }),
+        db.assessments.count({ where: { section_id } }),
+      ]);
+    return {
+      enrollments,
+      timetableEntries,
+      classroomSessions,
+      facultyAssignments,
+      assessments,
+    };
   }
 
   static async delete(orgId: string, section_id: string) {
