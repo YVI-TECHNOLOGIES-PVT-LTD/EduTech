@@ -66,6 +66,7 @@ const gracefulShutdown = (signal: string) => {
     logger.info('[Shutdown] HTTP server closed successfully. Process exiting cleanly.');
     process.exit(0);
   });
+  server.closeAllConnections?.();
 
   setTimeout(() => {
     logger.error('[Shutdown] Forced shutdown timed out after 10s. Process exiting with error.');

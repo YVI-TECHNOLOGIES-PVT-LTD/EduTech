@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { CheckCircle2, Loader2, AlertCircle, FileCheck } from 'lucide-react';
 import { useVerifyAdmissionDocumentMutation } from '@/shared/api/admission.api';
-import { toast } from '@/components/ui/use-toast';
+import { toast } from 'sonner';
 
 export interface VerifyDocumentDialogProps {
   open: boolean;
@@ -23,6 +23,7 @@ export interface VerifyDocumentDialogProps {
     student_name?: string;
     document_name?: string;
     original_file_name?: string | null;
+    verify_status?: string | null;
   } | null;
   onSuccess?: () => void;
 }
@@ -34,10 +35,22 @@ export const VerifyDocumentDialog: React.FC<VerifyDocumentDialogProps> = ({
   onSuccess,
 }) => {
   const [remarks, setRemarks] = useState('');
+  const [justVerified, setJustVerified] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [verifyDocument, { isLoading }] = useVerifyAdmissionDocumentMutation();
 
+  useEffect(() => {
+    if (open) {
+      setJustVerified(false);
+      setErrorMsg(null);
+    }
+  }, [open, document?.document_id]);
+
+  const isAlreadyVerified = justVerified || document?.verify_status === 'verified';
+
   const handleVerify = async () => {
-    if (!document?.document_id) return;
+    if (!document?.document_id || isAlreadyVerified || isLoading) return;
+    setErrorMsg(null);
 
     try {
       await verifyDocument({
@@ -47,21 +60,23 @@ export const VerifyDocumentDialog: React.FC<VerifyDocumentDialogProps> = ({
         verification_remarks: remarks.trim() || 'Document verified by front office staff',
       }).unwrap();
 
-      toast({
-        title: 'Document Verified',
-        description: `"${document.document_name || 'Document'}" has been successfully marked as verified.`,
-      });
+      setJustVerified(true);
+      toast.success(
+        `"${document.document_name || 'Document'}" has been successfully marked as verified.`,
+      );
 
       setRemarks('');
       onOpenChange(false);
       onSuccess?.();
     } catch (err: any) {
-      toast({
-        title: 'Verification Failed',
-        description:
-          err?.data?.error || err?.message || 'Failed to verify document. Please try again.',
-        variant: 'destructive',
-      });
+      const msg =
+        err?.data?.error ||
+        err?.data?.message ||
+        err?.error ||
+        err?.message ||
+        'Failed to verify document. Please try again.';
+      setErrorMsg(msg);
+      toast.error(msg);
     }
   };
 
@@ -112,6 +127,20 @@ export const VerifyDocumentDialog: React.FC<VerifyDocumentDialogProps> = ({
             </div>
           )}
 
+          {errorMsg && (
+            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {isAlreadyVerified && (
+            <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2 font-semibold">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              This document is already verified.
+            </div>
+          )}
+
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
               Verification Remarks <span className="text-slate-400 font-normal">(Optional)</span>
@@ -122,7 +151,7 @@ export const VerifyDocumentDialog: React.FC<VerifyDocumentDialogProps> = ({
               onChange={(e) => setRemarks(e.target.value)}
               rows={3}
               className="text-xs resize-none"
-              disabled={isLoading}
+              disabled={isLoading || isAlreadyVerified}
             />
           </div>
         </div>
@@ -136,19 +165,24 @@ export const VerifyDocumentDialog: React.FC<VerifyDocumentDialogProps> = ({
             disabled={isLoading}
             className="text-xs font-semibold"
           >
-            Cancel
+            {isAlreadyVerified ? 'Close' : 'Cancel'}
           </Button>
           <Button
             type="button"
             size="sm"
             onClick={handleVerify}
-            disabled={isLoading}
-            className="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+            disabled={isLoading || isAlreadyVerified}
+            className="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 disabled:opacity-60"
           >
             {isLoading ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 Verifying...
+              </>
+            ) : isAlreadyVerified ? (
+              <>
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Verified
               </>
             ) : (
               <>

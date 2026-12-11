@@ -639,6 +639,29 @@ export const admissionApi = apiSlice.injectEndpoints({
           : [{ type: 'Application' as const }]),
       ],
     }),
+    bulkVerifyAdmissionDocuments: builder.mutation<
+      any,
+      {
+        document_ids: string[];
+        application_id?: string;
+        verify_status: 'verified' | 'rejected' | 'resubmission_requested';
+        verification_remarks?: string | null;
+        per_document_remarks?: Record<string, string>;
+      }
+    >({
+      query: (body) => ({
+        url: '/v1/applications/documents/bulk-verify',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: (_result, _error, { application_id }) => [
+        { type: 'Application', id: 'LIST' },
+        ...(application_id
+          ? [{ type: 'Application' as const, id: application_id }]
+          : [{ type: 'Application' as const }]),
+        { type: 'Student', id: 'LIST' },
+      ],
+    }),
     uploadAdmissionDocument: builder.mutation<any, { applicationId: string; formData: FormData }>({
       query: ({ applicationId, formData }) => ({
         url: ENDPOINTS.ADMISSIONS.DOCUMENTS(applicationId),
@@ -809,6 +832,7 @@ export const {
   useGetApplicationDocumentsQuery,
   useLazyGetDocumentSignedUrlQuery,
   useVerifyAdmissionDocumentMutation,
+  useBulkVerifyAdmissionDocumentsMutation,
   useUploadAdmissionDocumentMutation,
   useDeleteAdmissionDocumentMutation,
   useVerifyDocumentMutation,

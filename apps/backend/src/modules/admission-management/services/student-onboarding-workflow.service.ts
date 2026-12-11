@@ -10,6 +10,18 @@ export type OnboardingLifecycleStatus = 'locked' | 'in_progress' | 'submitted' |
 export type EnrollmentConfirmationStatus = 'provisional' | 'confirmed';
 export type ConsentChoice = 'agree' | 'do_not_agree' | 'unanswered';
 
+export const VALID_BLOOD_GROUPS = [
+  'A+',
+  'A-',
+  'B+',
+  'B-',
+  'AB+',
+  'AB-',
+  'O+',
+  'O-',
+  'Unknown',
+] as const;
+
 export interface OnboardingConsentDefinitionItem {
   consent_key: string;
   title: string;
@@ -23,8 +35,12 @@ export interface OnboardingConsentResponseItem {
   consent_key: string;
   version: string;
   choice: ConsentChoice;
+  content_snapshot?: string;
+  org_id?: string | null;
+  student_id?: string | null;
   responded_at: string | null;
   responded_by: string | null;
+  created_at?: string | null;
 }
 
 export interface OnboardingDraftPayload {
@@ -33,6 +49,7 @@ export interface OnboardingDraftPayload {
     last_name?: string | null;
     dob?: string | null;
     gender?: string | null;
+    blood_group?: string | null;
     nationality?: string | null;
   };
   parent?: {
@@ -100,30 +117,39 @@ const TYPE_ENROLLMENT_COMPLETED = 'ADMISSION_ENROLLMENT_COMPLETED';
 
 export const INSTITUTIONAL_CONSENT_DEFINITIONS: OnboardingConsentDefinitionItem[] = [
   {
-    consent_key: 'code_of_conduct_and_attendance',
-    title: 'Student Code of Conduct & Academic Policy Declaration',
+    consent_key: 'code_of_conduct_and_policies',
+    title: 'Student Code of Conduct & General School Policies',
     version: '2026.1',
-    content:
-      'I confirm that the information provided in this onboarding submission is accurate and agree to abide by the institution Student Code of Conduct, attendance requirements, and academic policies.',
+    content: [
+      "By enrolling my child in the institution, I acknowledge and agree to follow the school's general rules, regulations and guidelines.",
+      'I understand that:',
+      '1. My child is expected to maintain discipline and respectful behaviour within the school premises.',
+      '2. My child should follow the instructions provided by teachers and authorized school staff.',
+      '3. Regular attendance, punctuality and participation in academic activities are important.',
+      '4. The school may communicate academic updates, announcements, attendance information and other relevant information through its official communication channels.',
+      '5. I am responsible for providing accurate student and parent information and updating the school whenever any important information changes.',
+      '6. I will cooperate with the school administration regarding academic progress, student welfare and institutional activities.',
+      "I acknowledge that I have read and understood these general school policies and agree to support my child's participation in the school's educational environment.",
+    ].join('\n\n'),
     is_mandatory: true,
     effective_date: '2026-04-01',
   },
   {
-    consent_key: 'emergency_medical_authorization',
-    title: 'Emergency First-Aid & Medical Assistance Authorization',
+    consent_key: 'general_permissions_and_medical',
+    title: 'General School Permissions & Emergency Medical Assistance',
     version: '2026.1',
-    content:
-      'I authorize school staff to administer basic first-aid or arrange emergency medical care if a parent or emergency contact cannot be reached immediately.',
+    content: [
+      "I authorize the school administration and authorized staff to take reasonable actions necessary for my child's safety and well-being during school hours and institution-organized activities.",
+      'I understand and acknowledge that:',
+      '1. The school may contact me or the emergency contact provided in the student registration form whenever necessary.',
+      '2. In an emergency, the school may arrange appropriate first-aid assistance and contact suitable medical services when required.',
+      '3. The school may use the parent and student contact details for official school communication.',
+      '4. The school may share relevant student information with authorized school personnel for legitimate academic, administrative and student welfare purposes.',
+      '5. I will ensure that the emergency contact details and medical information provided to the school are accurate and updated.',
+      '6. I understand that the school will take reasonable steps to safeguard student information and handle it according to applicable policies.',
+      'I acknowledge that I have read and understood these permissions and authorize the school to act accordingly.',
+    ].join('\n\n'),
     is_mandatory: true,
-    effective_date: '2026-04-01',
-  },
-  {
-    consent_key: 'media_and_publication_consent',
-    title: 'School Events Photography & Publication Permission (Optional)',
-    version: '2026.1',
-    content:
-      'Optional permission to include student photographs or achievements in official school newsletters, yearbooks, and institutional showcases.',
-    is_mandatory: false,
     effective_date: '2026-04-01',
   },
 ];
@@ -847,6 +873,7 @@ export class StudentOnboardingWorkflowService {
           draft.student?.dob ??
           (student.dob ? new Date(student.dob).toISOString().slice(0, 10) : ''),
         gender: draft.student?.gender ?? student.gender ?? '',
+        blood_group: draft.student?.blood_group ?? '',
         nationality: draft.student?.nationality ?? student.nationality ?? app.nationality ?? '',
       },
       parent: {
@@ -972,12 +999,36 @@ export class StudentOnboardingWorkflowService {
     const existing = await this.getLatestRecord(applicationId);
     const nowIso = new Date().toISOString();
 
+    const incomingBloodGroup = payload.student?.blood_group;
+    if (
+      incomingBloodGroup !== undefined &&
+      incomingBloodGroup !== null &&
+      String(incomingBloodGroup).trim() !== '' &&
+      !(VALID_BLOOD_GROUPS as readonly string[]).includes(String(incomingBloodGroup).trim())
+    ) {
+      throw new ApplicationValidationError(
+        `Invalid Blood Group "${incomingBloodGroup}". Allowed values: ${VALID_BLOOD_GROUPS.join(', ')}.`,
+      );
+    }
+
+    const studentIdForAudit = app.students?.student_id || existing?.student_id || null;
     const mergedConsents = this.mergeConsentResponses(
       existing?.consent_responses || [],
       payload.consents || [],
       actorId,
       nowIso,
+      app.org_id,
+      studentIdForAudit,
     );
+
+    const preservedStudentDraft = { ...(existing?.draft?.student || {}) };
+    if (payload.student) {
+      for (const [k, v] of Object.entries(payload.student)) {
+        if (v !== undefined) {
+          (preservedStudentDraft as any)[k] = v;
+        }
+      }
+    }
 
     const nextRecord: PersistedOnboardingRecord = {
       onboarding_status:
@@ -996,7 +1047,7 @@ export class StudentOnboardingWorkflowService {
       submitted_at: existing?.submitted_at || null,
       completed_at: existing?.completed_at || null,
       draft: {
-        student: { ...(existing?.draft?.student || {}), ...(payload.student || {}) },
+        student: preservedStudentDraft,
         parent: { ...(existing?.draft?.parent || {}), ...(payload.parent || {}) },
         academic_history: {
           ...(existing?.draft?.academic_history || {}),
@@ -1069,6 +1120,15 @@ export class StudentOnboardingWorkflowService {
     if (!mergedStudent.first_name?.trim()) missingFields.push('Student First Name');
     if (!mergedStudent.dob?.trim()) missingFields.push('Student Date of Birth');
     if (!mergedStudent.gender?.trim()) missingFields.push('Student Gender');
+    if (!mergedStudent.blood_group?.trim()) {
+      missingFields.push('Student Blood Group');
+    } else if (
+      !(VALID_BLOOD_GROUPS as readonly string[]).includes(mergedStudent.blood_group.trim())
+    ) {
+      throw new ApplicationValidationError(
+        `Invalid Blood Group "${mergedStudent.blood_group}". Allowed values: ${VALID_BLOOD_GROUPS.join(', ')}.`,
+      );
+    }
     if (!mergedParent.first_name?.trim()) missingFields.push('Parent First Name');
     if (!mergedParent.phone?.trim()) missingFields.push('Parent Phone');
     if (!mergedParent.relationship?.trim()) missingFields.push('Parent Relationship');
@@ -1094,6 +1154,8 @@ export class StudentOnboardingWorkflowService {
       payload.consents || [],
       actorId,
       nowIso,
+      app.org_id,
+      currentConfig.student_id,
     );
     const consentByKey = new Map(mergedConsents.map((c) => [c.consent_key, c]));
     const missingConsents = INSTITUTIONAL_CONSENT_DEFINITIONS.filter(
@@ -1876,6 +1938,8 @@ export class StudentOnboardingWorkflowService {
     incoming: Array<{ consent_key: string; choice: ConsentChoice }>,
     actorId: string | null,
     nowIso: string,
+    orgId?: string | null,
+    studentId?: string | null,
   ): OnboardingConsentResponseItem[] {
     const map = new Map<string, OnboardingConsentResponseItem>();
     for (const item of existing) {
@@ -1886,12 +1950,23 @@ export class StudentOnboardingWorkflowService {
     for (const inc of incoming) {
       const def = defMap.get(inc.consent_key);
       if (!def) continue;
+      const prev = map.get(inc.consent_key);
+      const unchanged =
+        prev &&
+        prev.version === def.version &&
+        prev.choice === inc.choice &&
+        prev.choice !== 'unanswered' &&
+        Boolean(prev.responded_at);
       map.set(inc.consent_key, {
         consent_key: inc.consent_key,
         version: def.version,
         choice: inc.choice,
-        responded_at: inc.choice === 'unanswered' ? null : nowIso,
-        responded_by: inc.choice === 'unanswered' ? null : actorId,
+        content_snapshot: def.content,
+        org_id: orgId ?? prev?.org_id ?? null,
+        student_id: studentId ?? prev?.student_id ?? null,
+        responded_at: inc.choice === 'unanswered' ? null : unchanged ? prev!.responded_at : nowIso,
+        responded_by: inc.choice === 'unanswered' ? null : unchanged ? prev!.responded_by : actorId,
+        created_at: prev?.created_at || nowIso,
       });
     }
     return Array.from(map.values());

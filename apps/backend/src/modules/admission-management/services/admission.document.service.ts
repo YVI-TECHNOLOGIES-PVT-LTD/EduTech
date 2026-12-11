@@ -281,10 +281,20 @@ export class AdmissionDocumentService {
     }
 
     if (isParentOnly && userId) {
-      const parentUserMatches =
+      let parentUserMatches =
         existing.admissions_applications?.leads?.parents?.user_id === userId ||
         existing.admissions_applications?.created_by === userId ||
         existing.admissions_applications?.leads?.created_by === userId;
+      if (!parentUserMatches && existing.application_id) {
+        const linkedParent = await prisma.student_parents.findFirst({
+          where: {
+            students: { application_id: existing.application_id },
+            parents: { user_id: userId },
+          },
+          select: { student_id: true },
+        });
+        parentUserMatches = Boolean(linkedParent);
+      }
       if (!parentUserMatches) {
         throw new DocumentNotFoundError(documentId);
       }
@@ -362,15 +372,254 @@ export class AdmissionDocumentService {
       verifiedBy,
     });
 
-    await AdmissionEvents.publish(ApplicationEventType.DOCUMENT_VERIFIED, {
+    void AdmissionEvents.publish(ApplicationEventType.DOCUMENT_VERIFIED, {
       applicationId: doc.application_id,
       orgId: existing.admissions_applications?.org_id,
       performedBy: verifiedBy,
       timestamp: new Date().toISOString(),
       metadata: { documentId: doc.document_id, verifyStatus: doc.verify_status },
-    });
+    }).catch(() => undefined);
 
     return doc;
+  }
+
+  static computeAggregateVerificationStatus(
+    documentTypes: Array<{ document_type_id: string; is_mandatory: boolean }>,
+    uploadedDocs: Array<{ document_type_id: string; verify_status: string }>,
+  ): 'PENDING' | 'PARTIALLY VERIFIED' | 'VERIFIED' | 'REJECTED' | 'MISSING DOCUMENTS' {
+    const byType = new Map<string, { verify_status: string }>();
+    for (const doc of uploadedDocs) {
+      if (!byType.has(doc.document_type_id)) {
+        byType.set(doc.document_type_id, doc);
+      }
+    }
+
+    const mandatoryTypes = documentTypes.filter((dt) => dt.is_mandatory);
+    const hasMissingMandatory = mandatoryTypes.some((dt) => !byType.has(dt.document_type_id));
+    if (hasMissingMandatory || uploadedDocs.length === 0) {
+      return 'MISSING DOCUMENTS';
+    }
+
+    const hasRejectedMandatory = mandatoryTypes.some((dt) => {
+      const st = byType.get(dt.document_type_id)?.verify_status;
+      return st === 'rejected' || st === 'resubmission_requested';
+    });
+    if (hasRejectedMandatory) {
+      return 'REJECTED';
+    }
+
+    const allMandatoryVerified =
+      mandatoryTypes.length > 0 &&
+      mandatoryTypes.every((dt) => byType.get(dt.document_type_id)?.verify_status === 'verified');
+    if (allMandatoryVerified) {
+      return 'VERIFIED';
+    }
+
+    const anyVerified = uploadedDocs.some((d) => d.verify_status === 'verified');
+    if (anyVerified) {
+      return 'PARTIALLY VERIFIED';
+    }
+
+    return 'PENDING';
+  }
+
+  static async bulkVerifyDocuments(
+    verifiedBy: string | null,
+    dto: {
+      document_ids: string[];
+      verify_status: 'verified' | 'rejected' | 'resubmission_requested';
+      verification_remarks?: string | null;
+      per_document_remarks?: Record<string, string>;
+      application_id?: string | null;
+    },
+    orgId?: string,
+    userContext?: any,
+  ) {
+    const userRoles = userContext?.roles || [];
+    const userPermissions = userContext?.permissions || [];
+    const isParent =
+      userRoles.includes('PARENT') &&
+      !userRoles.some((r: string) =>
+        ['SUPERADMIN', 'ADMIN', 'ADMISSION_OFFICER', 'FRONT_OFFICE', 'STAFF'].includes(r),
+      );
+    const hasVerifyPermission =
+      userRoles.includes('SUPERADMIN') ||
+      userPermissions.includes('admission.review') ||
+      userPermissions.includes('admission.leads.manage');
+
+    if (isParent || !hasVerifyPermission) {
+      throw new ApplicationForbiddenError(
+        'You are not authorized to verify or alter document verification status',
+      );
+    }
+
+    const uniqueIds = Array.from(new Set(dto.document_ids));
+    if (uniqueIds.length === 0) {
+      throw new ApplicationValidationError('Select at least one uploaded document');
+    }
+
+    const isRejecting =
+      dto.verify_status === 'rejected' || dto.verify_status === 'resubmission_requested';
+
+    const txResult = await prisma.$transaction(async (tx) => {
+      const docs = await tx.admission_documents.findMany({
+        where: { document_id: { in: uniqueIds } },
+        include: {
+          document_types: true,
+          admissions_applications: {
+            include: {
+              leads: { include: { parents: true } },
+            },
+          },
+        },
+      });
+
+      if (docs.length !== uniqueIds.length) {
+        const foundSet = new Set(docs.map((d) => d.document_id));
+        const missing = uniqueIds.find((id) => !foundSet.has(id));
+        throw new DocumentNotFoundError(missing || uniqueIds[0]);
+      }
+
+      for (const doc of docs) {
+        if (orgId && doc.admissions_applications?.org_id !== orgId) {
+          throw new DocumentNotFoundError(doc.document_id);
+        }
+        if (dto.application_id && doc.application_id !== dto.application_id) {
+          throw new ApplicationValidationError(
+            `Document ${doc.document_id} does not belong to the selected application.`,
+          );
+        }
+        if (!doc.storage_path) {
+          throw new ApplicationValidationError(
+            `Document "${doc.document_types?.document_name || doc.document_id}" has no uploaded file.`,
+          );
+        }
+        if (isRejecting) {
+          const remark =
+            dto.per_document_remarks?.[doc.document_id]?.trim() ||
+            dto.verification_remarks?.trim() ||
+            '';
+          if (remark.length < 3) {
+            throw new ApplicationValidationError(
+              `A rejection/resubmission remark (min 3 characters) is required for "${doc.document_types?.document_name || doc.original_file_name || doc.document_id}".`,
+            );
+          }
+        }
+      }
+
+      const eligibleDocs =
+        dto.verify_status === 'verified'
+          ? docs.filter((d) => d.verify_status !== 'verified')
+          : docs;
+
+      const now = new Date();
+      const updatedDocs: any[] = [];
+      for (const doc of eligibleDocs) {
+        const remark = isRejecting
+          ? dto.per_document_remarks?.[doc.document_id]?.trim() ||
+            dto.verification_remarks?.trim() ||
+            'Document rejected during bulk review'
+          : dto.verification_remarks?.trim() ||
+            doc.verification_remarks ||
+            'Verified during bulk document review';
+
+        const updated = await tx.admission_documents.update({
+          where: { document_id: doc.document_id },
+          data: {
+            verify_status: dto.verify_status,
+            verification_remarks: remark,
+            verified_by: verifiedBy || undefined,
+            verified_at: now,
+            updated_at: now,
+          },
+          include: { document_types: true },
+        });
+        updatedDocs.push(updated);
+      }
+
+      // Compute aggregate status per affected application
+      const appIds = Array.from(new Set(docs.map((d) => d.application_id)));
+      const aggregateByApp: Record<string, string> = {};
+      for (const appId of appIds) {
+        const sample = docs.find((d) => d.application_id === appId);
+        const appOrgId = sample?.admissions_applications?.org_id || orgId;
+        const [docTypes, appDocs] = await Promise.all([
+          tx.document_types.findMany({
+            where: { org_id: appOrgId, is_active: true },
+            select: { document_type_id: true, is_mandatory: true },
+          }),
+          tx.admission_documents.findMany({
+            where: { application_id: appId },
+            select: { document_type_id: true, verify_status: true },
+          }),
+        ]);
+        aggregateByApp[appId] = this.computeAggregateVerificationStatus(docTypes, appDocs);
+      }
+
+      return { docs, updatedDocs, aggregateByApp, appIds };
+    });
+
+    // Post-commit audit events & parent notifications (non-blocking)
+    for (const updated of txResult.updatedDocs) {
+      await AdmissionEvents.publish(ApplicationEventType.DOCUMENT_VERIFIED, {
+        applicationId: updated.application_id,
+        orgId: orgId || undefined,
+        performedBy: verifiedBy,
+        timestamp: new Date().toISOString(),
+        metadata: {
+          documentId: updated.document_id,
+          verifyStatus: updated.verify_status,
+          bulk: true,
+        },
+      }).catch(() => undefined);
+    }
+
+    for (const appId of txResult.appIds) {
+      const sample = txResult.docs.find((d) => d.application_id === appId);
+      const recipientUserId =
+        sample?.admissions_applications?.leads?.parents?.user_id ||
+        sample?.admissions_applications?.created_by ||
+        null;
+      const appOrgId = sample?.admissions_applications?.org_id || orgId;
+      if (recipientUserId && appOrgId && txResult.updatedDocs.length > 0) {
+        const appUpdated = txResult.updatedDocs.filter((d) => d.application_id === appId);
+        if (appUpdated.length > 0) {
+          const names = appUpdated
+            .map((d) => d.document_types?.document_name || d.original_file_name || 'Document')
+            .join(', ');
+          await prisma.notifications
+            .create({
+              data: {
+                org_id: appOrgId,
+                recipient_user_id: recipientUserId,
+                category: 'ADMISSION',
+                type: isRejecting ? 'ADMISSION_DOCUMENT_REJECTED' : 'ADMISSION_DOCUMENT_VERIFIED',
+                title: isRejecting ? 'Document Action Required' : 'Admission Documents Verified',
+                message: isRejecting
+                  ? `${appUpdated.length} document(s) require attention (${names}).`
+                  : `${appUpdated.length} document(s) verified (${names}).`,
+                entity_type: 'admission_document',
+                entity_id: appId,
+                metadata: {
+                  application_id: appId,
+                  verify_status: dto.verify_status,
+                  document_ids: appUpdated.map((d) => d.document_id),
+                  aggregate_status: txResult.aggregateByApp[appId],
+                } as any,
+              },
+            })
+            .catch(() => undefined);
+        }
+      }
+    }
+
+    return {
+      success: true,
+      updated_count: txResult.updatedDocs.length,
+      skipped_count: uniqueIds.length - txResult.updatedDocs.length,
+      updated_documents: txResult.updatedDocs,
+      aggregate_status_by_application: txResult.aggregateByApp,
+    };
   }
 
   static async deleteDocument(
@@ -393,10 +642,20 @@ export class AdmissionDocumentService {
     }
 
     if (isParentOnly && userId) {
-      const parentUserMatches =
+      let parentUserMatches =
         existing.admissions_applications?.leads?.parents?.user_id === userId ||
         existing.admissions_applications?.created_by === userId ||
         existing.admissions_applications?.leads?.created_by === userId;
+      if (!parentUserMatches && existing.application_id) {
+        const linkedParent = await prisma.student_parents.findFirst({
+          where: {
+            students: { application_id: existing.application_id },
+            parents: { user_id: userId },
+          },
+          select: { student_id: true },
+        });
+        parentUserMatches = Boolean(linkedParent);
+      }
       if (!parentUserMatches) {
         throw new DocumentNotFoundError(documentId);
       }

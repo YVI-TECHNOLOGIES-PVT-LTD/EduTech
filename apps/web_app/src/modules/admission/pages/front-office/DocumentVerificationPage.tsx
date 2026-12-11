@@ -49,6 +49,10 @@ import { VerifyDocumentDialog } from '../../components/document/VerifyDocumentDi
 import { RejectDocumentDialog } from '../../components/document/RejectDocumentDialog';
 import { RequestResubmissionDialog } from '../../components/document/RequestResubmissionDialog';
 import {
+  BulkDocumentActionDialog,
+  BulkDocumentItem,
+} from '../../components/document/BulkDocumentActionDialog';
+import {
   useGetApplicationsQuery,
   useGetDocumentTypesQuery,
   DocumentTypeDto,
@@ -93,6 +97,7 @@ export const DocumentVerificationPage: React.FC = () => {
   const [quickVerifyDoc, setQuickVerifyDoc] = useState<DocumentPreviewItem | null>(null);
   const [quickRejectDoc, setQuickRejectDoc] = useState<DocumentPreviewItem | null>(null);
   const [quickResubmitDoc, setQuickResubmitDoc] = useState<DocumentPreviewItem | null>(null);
+  const [bulkMode, setBulkMode] = useState<'verify' | 'reject' | null>(null);
   const [splitMode, setSplitMode] = useState(false);
   const [selectedSplitDoc, setSelectedSplitDoc] = useState<DocumentPreviewItem | null>(null);
 
@@ -529,20 +534,39 @@ export const DocumentVerificationPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Selected Count Indicator */}
+          {/* Selected Count Indicator & Bulk Actions */}
           {selectedCount > 0 && (
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-blue-600 dark:text-blue-400">
                 {selectedCount} document{selectedCount > 1 ? 's' : ''} selected
               </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={clearSelection}
-                className="h-7 text-[11px] text-slate-500"
-              >
-                Clear selection
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setBulkMode('verify')}
+                  className="h-7 text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white"
+                >
+                  Verify Selected Documents
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setBulkMode('reject')}
+                  className="h-7 text-[11px] font-bold text-rose-700 border-rose-200 hover:bg-rose-50"
+                >
+                  Reject Selected Documents
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={clearSelection}
+                  className="h-7 text-[11px] text-slate-500"
+                >
+                  Clear selection
+                </Button>
+              </div>
             </div>
           )}
         </Card>
@@ -1191,6 +1215,7 @@ export const DocumentVerificationPage: React.FC = () => {
           onOpenChange={setIsPreviewOpen}
           document={previewDoc}
           onVerificationSuccess={() => {
+            setPreviewDoc((prev) => (prev ? { ...prev, verify_status: 'verified' } : prev));
             refetchApps();
           }}
         />
@@ -1200,7 +1225,10 @@ export const DocumentVerificationPage: React.FC = () => {
           open={!!quickVerifyDoc}
           onOpenChange={(open) => !open && setQuickVerifyDoc(null)}
           document={quickVerifyDoc}
-          onSuccess={() => refetchApps()}
+          onSuccess={() => {
+            setQuickVerifyDoc((prev) => (prev ? { ...prev, verify_status: 'verified' } : prev));
+            refetchApps();
+          }}
         />
 
         <RejectDocumentDialog
@@ -1215,6 +1243,26 @@ export const DocumentVerificationPage: React.FC = () => {
           onOpenChange={(open) => !open && setQuickResubmitDoc(null)}
           document={quickResubmitDoc}
           onSuccess={() => refetchApps()}
+        />
+
+        <BulkDocumentActionDialog
+          open={bulkMode !== null}
+          onOpenChange={(open) => !open && setBulkMode(null)}
+          mode={bulkMode || 'verify'}
+          documents={paginatedDocuments
+            .filter((d) => isSelected(d.document_id))
+            .map((d): BulkDocumentItem => ({
+              document_id: d.document_id,
+              application_id: d.application_id,
+              document_name: d.document_name || 'Admission Document',
+              original_file_name: d.original_file_name,
+              verify_status: d.verify_status || 'pending',
+              student_name: d.student_name,
+            }))}
+          onSuccess={() => {
+            clearSelection();
+            refetchApps();
+          }}
         />
       </div>
     </SectionErrorBoundary>

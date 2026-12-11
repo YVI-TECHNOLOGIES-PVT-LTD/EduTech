@@ -7,3 +7,17 @@ export const verifyDocumentSchema = z.object({
 });
 
 export type VerifyDocumentDto = z.infer<typeof verifyDocumentSchema>;
+
+export const bulkVerifyDocumentsSchema = z.object({
+  document_ids: z.array(z.string().uuid()).min(1, 'Select at least one uploaded document').max(100),
+  verify_status: z.enum([
+    document_verify_status.verified,
+    document_verify_status.rejected,
+    document_verify_status.resubmission_requested,
+  ]),
+  verification_remarks: z.string().optional().nullable(),
+  per_document_remarks: z.record(z.string().uuid(), z.string()).optional(),
+  application_id: z.string().uuid().optional().nullable(),
+});
+
+export type BulkVerifyDocumentsDto = z.infer<typeof bulkVerifyDocumentsSchema>;

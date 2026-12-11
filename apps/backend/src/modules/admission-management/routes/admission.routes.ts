@@ -134,6 +134,18 @@ admissionRouter.patch(
   checkPermission(AdmissionPolicy.canManageDocuments()),
   AdmissionDocumentController.verify,
 );
+admissionRouter.post(
+  '/documents/bulk-verify',
+  checkPermission(AdmissionPolicy.canManageDocuments()),
+  checkIdempotency,
+  AdmissionDocumentController.bulkVerify,
+);
+admissionRouter.post(
+  '/:id/documents/bulk-verify',
+  checkPermission(AdmissionPolicy.canManageDocuments()),
+  checkIdempotency,
+  AdmissionDocumentController.bulkVerify,
+);
 admissionRouter.delete(
   '/documents/:id',
   checkPermission(AdmissionPolicy.canManageDocuments()),

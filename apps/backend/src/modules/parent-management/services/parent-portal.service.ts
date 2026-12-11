@@ -369,7 +369,7 @@ export class ParentPortalService {
           )
         : [];
 
-    const [studentExtras, guardianRecord, applicationExtras] = await Promise.all([
+    const [studentExtras, guardianRecord, applicationExtras, onboardingRecord] = await Promise.all([
       prisma.students.findFirst({
         where: { student_id: child.student_id, org_id: orgId },
         select: { nationality: true },
@@ -397,6 +397,14 @@ export class ParentPortalService {
             },
           })
         : Promise.resolve(null),
+      child.application_id
+        ? import('../../admission-management/services/student-onboarding-workflow.service').then(
+            ({ StudentOnboardingWorkflowService }) =>
+              StudentOnboardingWorkflowService.getLatestRecord(child.application_id!).catch(
+                () => null,
+              ),
+          )
+        : Promise.resolve(null),
     ]);
 
     return {
@@ -410,6 +418,7 @@ export class ParentPortalService {
         full_name: child.full_name,
         dob: child.dob,
         gender: child.gender,
+        blood_group: onboardingRecord?.draft?.student?.blood_group || null,
         nationality: studentExtras?.nationality || applicationExtras?.nationality || null,
         admission_date: child.admission_date,
         status: child.student_status,

@@ -40,6 +40,10 @@ import {
   ParentLoadingSkeleton,
   ParentNoChildrenState,
 } from '../components/ParentStates';
+import {
+  DocumentPreviewDialog,
+  DocumentPreviewItem,
+} from '@/modules/admission/components/document/DocumentPreviewDialog';
 
 export const ParentChildrenPage: React.FC = () => {
   const navigate = useNavigate();
@@ -72,6 +76,7 @@ export const ParentChildrenPage: React.FC = () => {
   const [fetchDocSignedUrl] = useLazyGetParentChildDocumentSignedUrlQuery();
 
   const [editingProfile, setEditingProfile] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState<DocumentPreviewItem | null>(null);
   const [profileForm, setProfileForm] = useState({
     first_name: '',
     last_name: '',
@@ -468,6 +473,12 @@ export const ParentChildrenPage: React.FC = () => {
                       <div className="flex justify-between gap-2 border-b border-border/50 pb-1.5">
                         <dt className="text-muted-foreground">Gender</dt>
                         <dd className="font-bold text-foreground capitalize">{child.gender}</dd>
+                      </div>
+                    )}
+                    {child.blood_group && (
+                      <div className="flex justify-between gap-2 border-b border-border/50 pb-1.5">
+                        <dt className="text-muted-foreground">Blood Group</dt>
+                        <dd className="font-bold text-foreground">{child.blood_group}</dd>
                       </div>
                     )}
                     {child.dob && (
@@ -954,10 +965,26 @@ export const ParentChildrenPage: React.FC = () => {
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                onClick={() => handleViewDoc(doc.document_id!)}
+                                onClick={() => {
+                                  if (child.application_id) {
+                                    setPreviewDoc({
+                                      document_id: doc.document_id!,
+                                      application_id: child.application_id,
+                                      student_name: child.full_name,
+                                      document_name: doc.document_name,
+                                      original_file_name: doc.original_file_name,
+                                      verify_status: doc.verify_status,
+                                      verification_remarks: doc.verification_remarks,
+                                      uploaded_at: doc.uploaded_at || undefined,
+                                      is_mandatory: doc.is_mandatory,
+                                    });
+                                  } else {
+                                    handleViewDoc(doc.document_id!);
+                                  }
+                                }}
                               >
                                 <Eye className="w-3.5 h-3.5 mr-1" />
-                                View
+                                Preview
                               </Button>
                             )}
                             {doc.verify_status !== 'verified' && (
@@ -992,6 +1019,14 @@ export const ParentChildrenPage: React.FC = () => {
           ) : null}
         </>
       )}
+      <DocumentPreviewDialog
+        open={Boolean(previewDoc)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewDoc(null);
+        }}
+        document={previewDoc}
+        showVerificationActions={false}
+      />
     </PageContainer>
   );
 };

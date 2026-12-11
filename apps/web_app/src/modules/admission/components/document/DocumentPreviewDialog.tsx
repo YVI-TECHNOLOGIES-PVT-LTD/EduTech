@@ -49,6 +49,7 @@ interface DocumentPreviewDialogProps {
   onOpenChange: (open: boolean) => void;
   document: DocumentPreviewItem | null;
   onVerificationSuccess?: () => void;
+  showVerificationActions?: boolean;
 }
 
 export const DocumentPreviewDialog: React.FC<DocumentPreviewDialogProps> = ({
@@ -56,6 +57,7 @@ export const DocumentPreviewDialog: React.FC<DocumentPreviewDialogProps> = ({
   onOpenChange,
   document,
   onVerificationSuccess,
+  showVerificationActions = true,
 }) => {
   const [
     getSignedUrl,
@@ -598,37 +600,50 @@ export const DocumentPreviewDialog: React.FC<DocumentPreviewDialogProps> = ({
 
             {/* Right: Direct Workflow Actions */}
             <div className="flex items-center gap-2.5 flex-shrink-0">
+              {showVerificationActions && (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setResubmitOpen(true)}
+                    className="h-9 px-3.5 text-xs font-bold text-purple-700 border-purple-200 hover:bg-purple-50 dark:text-purple-300 dark:border-purple-800 dark:hover:bg-purple-950/50 gap-1.5"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Resubmit
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setRejectOpen(true)}
+                    className="h-9 px-3.5 text-xs font-bold text-rose-700 border-rose-200 hover:bg-rose-50 dark:text-rose-300 dark:border-rose-800 dark:hover:bg-rose-950/50 gap-1.5"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    Reject
+                  </Button>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setVerifyOpen(true)}
+                    disabled={document.verify_status === 'verified'}
+                    className="h-9 px-4 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 shadow-sm disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    {document.verify_status === 'verified' ? 'Verified' : 'Verify Document'}
+                  </Button>
+                </>
+              )}
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setResubmitOpen(true)}
-                className="h-9 px-3.5 text-xs font-bold text-purple-700 border-purple-200 hover:bg-purple-50 dark:text-purple-300 dark:border-purple-800 dark:hover:bg-purple-950/50 gap-1.5"
+                onClick={() => onOpenChange(false)}
+                className="h-9 px-3.5 text-xs font-semibold"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Resubmit
-              </Button>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setRejectOpen(true)}
-                className="h-9 px-3.5 text-xs font-bold text-rose-700 border-rose-200 hover:bg-rose-50 dark:text-rose-300 dark:border-rose-800 dark:hover:bg-rose-950/50 gap-1.5"
-              >
-                <XCircle className="w-3.5 h-3.5" />
-                Reject
-              </Button>
-
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => setVerifyOpen(true)}
-                disabled={document.verify_status === 'verified'}
-                className="h-9 px-4 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 shadow-sm disabled:opacity-50"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                {document.verify_status === 'verified' ? 'Verified' : 'Verify Document'}
+                Close
               </Button>
             </div>
           </div>
@@ -636,35 +651,39 @@ export const DocumentPreviewDialog: React.FC<DocumentPreviewDialogProps> = ({
       </Dialog>
 
       {/* Sub-action Dialogs triggered directly from Document Viewer */}
-      <VerifyDocumentDialog
-        open={verifyOpen}
-        onOpenChange={setVerifyOpen}
-        document={document}
-        onSuccess={() => {
-          onVerificationSuccess?.();
-          onOpenChange(false);
-        }}
-      />
+      {showVerificationActions && (
+        <>
+          <VerifyDocumentDialog
+            open={verifyOpen}
+            onOpenChange={setVerifyOpen}
+            document={document}
+            onSuccess={() => {
+              onVerificationSuccess?.();
+              onOpenChange(false);
+            }}
+          />
 
-      <RejectDocumentDialog
-        open={rejectOpen}
-        onOpenChange={setRejectOpen}
-        document={document}
-        onSuccess={() => {
-          onVerificationSuccess?.();
-          onOpenChange(false);
-        }}
-      />
+          <RejectDocumentDialog
+            open={rejectOpen}
+            onOpenChange={setRejectOpen}
+            document={document}
+            onSuccess={() => {
+              onVerificationSuccess?.();
+              onOpenChange(false);
+            }}
+          />
 
-      <RequestResubmissionDialog
-        open={resubmitOpen}
-        onOpenChange={setResubmitOpen}
-        document={document}
-        onSuccess={() => {
-          onVerificationSuccess?.();
-          onOpenChange(false);
-        }}
-      />
+          <RequestResubmissionDialog
+            open={resubmitOpen}
+            onOpenChange={setResubmitOpen}
+            document={document}
+            onSuccess={() => {
+              onVerificationSuccess?.();
+              onOpenChange(false);
+            }}
+          />
+        </>
+      )}
     </>
   );
 };

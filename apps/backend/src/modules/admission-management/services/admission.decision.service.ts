@@ -21,13 +21,36 @@ export class AdmissionDecisionService {
 
     // Document Completeness Gate for Approval
     if (dto.decision_status === admission_decision_status.approved) {
-      const pendingDocs = await prisma.admission_documents.count({
-        where: {
-          application_id: applicationId,
-          verify_status: 'pending',
-        },
-      });
-      if (pendingDocs > 0) {
+      const [uploadedDocs, mandatoryDocTypes] = await Promise.all([
+        prisma.admission_documents.findMany({
+          where: { application_id: applicationId },
+          select: { document_id: true, document_type_id: true, verify_status: true },
+        }),
+        prisma.document_types.findMany({
+          where: { org_id: app.org_id, is_mandatory: true },
+          select: { document_type_id: true, document_name: true },
+        }),
+      ]);
+
+      if (uploadedDocs.length === 0) {
+        throw new ApplicationValidationError(
+          'Document completeness gate: Applicant documents must be submitted and verified before approving or sending an offer letter.',
+        );
+      }
+
+      const uploadedTypeIds = new Set(uploadedDocs.map((d) => d.document_type_id));
+      const missingMandatory = mandatoryDocTypes.filter(
+        (dt) => !uploadedTypeIds.has(dt.document_type_id),
+      );
+      if (missingMandatory.length > 0) {
+        const missingNames = missingMandatory.map((m) => m.document_name).join(', ');
+        throw new ApplicationValidationError(
+          `Document completeness gate: Mandatory documents not submitted (${missingNames}).`,
+        );
+      }
+
+      const unverifiedDocs = uploadedDocs.filter((d) => d.verify_status !== 'verified');
+      if (unverifiedDocs.length > 0) {
         throw new ApplicationValidationError(
           'Document completeness gate: All uploaded documents must be verified before approving admission decision',
         );

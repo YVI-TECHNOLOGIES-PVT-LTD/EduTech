@@ -577,6 +577,44 @@ export class AdmissionOnboardingWorkflowService {
    * Step 5 & 6: Generate Offer Letter + Authoritative Mock Payment Request.
    * Prevents duplicate active offers on repeated clicks.
    */
+  private static async assertDocumentsSubmittedForOffer(applicationId: string, orgId: string) {
+    const [uploadedDocs, mandatoryDocTypes] = await Promise.all([
+      prisma.admission_documents.findMany({
+        where: { application_id: applicationId },
+        select: { document_id: true, document_type_id: true, verify_status: true },
+      }),
+      prisma.document_types.findMany({
+        where: { org_id: orgId, is_mandatory: true },
+        select: { document_type_id: true, document_name: true },
+      }),
+    ]);
+
+    if (uploadedDocs.length === 0) {
+      throw new ApplicationValidationError(
+        'Cannot generate or send offer letter: applicant documents have not been submitted.',
+      );
+    }
+
+    const uploadedTypeIds = new Set(uploadedDocs.map((d) => d.document_type_id));
+    const missingMandatory = mandatoryDocTypes.filter(
+      (dt) => !uploadedTypeIds.has(dt.document_type_id),
+    );
+    if (missingMandatory.length > 0) {
+      throw new ApplicationValidationError(
+        `Cannot generate or send offer letter: mandatory documents not submitted (${missingMandatory.map((m) => m.document_name).join(', ')}).`,
+      );
+    }
+
+    const blockedDocs = uploadedDocs.filter(
+      (d) => d.verify_status === 'rejected' || d.verify_status === 'resubmission_requested',
+    );
+    if (blockedDocs.length > 0) {
+      throw new ApplicationValidationError(
+        'Cannot generate or send offer letter: one or more submitted documents were rejected or require resubmission.',
+      );
+    }
+  }
+
   static async generateOfferAndMockPayment(
     applicationId: string,
     actorId: string | null,
@@ -602,6 +640,8 @@ export class AdmissionOnboardingWorkflowService {
         'Offer letter can only be generated after the admission decision is approved',
       );
     }
+
+    await this.assertDocumentsSubmittedForOffer(applicationId, app.org_id);
 
     const existingOffer = await this.getLatestMetadata<OfferWorkflowState>(
       applicationId,
@@ -721,6 +761,8 @@ export class AdmissionOnboardingWorkflowService {
   ): Promise<OfferWorkflowState> {
     const app = await AdmissionRepository.findById(applicationId, orgId);
     if (!app) throw new ApplicationNotFoundError(applicationId);
+
+    await this.assertDocumentsSubmittedForOffer(applicationId, app.org_id);
 
     const existingOffer = await this.getLatestMetadata<OfferWorkflowState>(
       applicationId,

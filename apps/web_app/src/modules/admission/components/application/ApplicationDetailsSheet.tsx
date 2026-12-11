@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Sheet,
   SheetContent,
@@ -7,6 +7,7 @@ import {
   SheetDescription,
 } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { ApplicationItem } from '@/shared/api/admission.api';
 import { ApplicationStatusBadge } from './ApplicationStatusBadge';
@@ -15,6 +16,9 @@ import { DocumentPreviewDialog, DocumentPreviewItem } from '../document/Document
 import { VerifyDocumentDialog } from '../document/VerifyDocumentDialog';
 import { RejectDocumentDialog } from '../document/RejectDocumentDialog';
 import { RequestResubmissionDialog } from '../document/RequestResubmissionDialog';
+import { BulkDocumentActionDialog, BulkDocumentItem } from '../document/BulkDocumentActionDialog';
+import { Checkbox } from '@/components/ui/checkbox';
+import { useGetDocumentTypesQuery } from '@/shared/api/admission.api';
 import { PaymentStatusBadge } from '../fee/PaymentStatusBadge';
 import { CollectAdmissionFeeDialog } from '../fee/CollectAdmissionFeeDialog';
 import { AdmissionFeeReceiptDialog } from '../fee/AdmissionFeeReceiptDialog';
@@ -73,9 +77,23 @@ export const ApplicationDetailsSheet: React.FC<ApplicationDetailsSheetProps> = (
   const [selectedVerifyDoc, setSelectedVerifyDoc] = useState<any | null>(null);
   const [selectedRejectDoc, setSelectedRejectDoc] = useState<any | null>(null);
   const [selectedResubmitDoc, setSelectedResubmitDoc] = useState<any | null>(null);
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+  const [bulkActionState, setBulkActionState] = useState<{
+    mode: 'verify' | 'reject';
+    docs: BulkDocumentItem[];
+  } | null>(null);
   const [isCollectFeeOpen, setIsCollectFeeOpen] = useState(false);
   const [isReceiptOpen, setIsReceiptOpen] = useState(false);
   const [isRecordDecisionOpen, setIsRecordDecisionOpen] = useState(false);
+
+  const { data: docTypesData } = useGetDocumentTypesQuery(undefined, { skip: !isOpen });
+  const configuredDocTypes = Array.isArray(docTypesData)
+    ? docTypesData
+    : (docTypesData as any)?.data || [];
+
+  useEffect(() => {
+    setSelectedDocIds([]);
+  }, [application?.application_id, application?.id, isOpen]);
 
   // Safe normalized application data
   const lead = application?.lead ?? null;
@@ -446,167 +464,422 @@ export const ApplicationDetailsSheet: React.FC<ApplicationDetailsSheetProps> = (
               </div>
             )}
 
-            {activeTab === 'documents' && (
-              <div className="space-y-4">
-                {/* Document Status Summary Header & Progress Bar */}
-                <div className="p-4 bg-card border border-border rounded-xl space-y-3 shadow-xs">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                        <FileText className="w-4 h-4 text-blue-600" />
-                        Document Verification Checklist
-                      </div>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        <strong>{docsSummary.verified}</strong> of{' '}
-                        <strong>{docsSummary.total}</strong> documents verified (
-                        {docsSummary.pending} pending, {docsSummary.rejected} action needed)
-                      </div>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => navigate('/app/admissions/verification')}
-                      className="text-xs h-8 font-semibold gap-1"
-                    >
-                      Open Queue
-                      <ExternalLink className="w-3 h-3" />
-                    </Button>
-                  </div>
+            {activeTab === 'documents' &&
+              (() => {
+                const appId = application.application_id || application.id;
+                const uploadedByType = new Map<string, any>();
+                for (const d of docs) {
+                  if (d.document_type_id && !uploadedByType.has(d.document_type_id)) {
+                    uploadedByType.set(d.document_type_id, d);
+                  }
+                }
 
-                  {/* Progress Bar */}
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-[11px] font-semibold text-slate-500">
-                      <span>Verification Completion</span>
-                      <span className="text-blue-600 dark:text-blue-400 font-bold">
-                        {completionPercentage}%
-                      </span>
-                    </div>
-                    <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-emerald-500 transition-all duration-300 rounded-full"
-                        style={{ width: `${completionPercentage}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
+                const consolidatedRows: Array<{
+                  key: string;
+                  document_id: string | null;
+                  document_type_id: string;
+                  document_name: string;
+                  is_mandatory: boolean;
+                  uploaded: boolean;
+                  original_file_name?: string | null;
+                  uploaded_at?: string | null;
+                  verified_at?: string | null;
+                  verify_status: string;
+                  verification_remarks?: string | null;
+                  rawDoc: any | null;
+                }> = [];
 
-                {/* Documents List */}
-                {docs.length > 0 ? (
-                  <div className="space-y-2.5">
-                    {docs.map((doc) => {
-                      const isVerified = doc.verify_status === 'verified';
-                      const docPayload = {
-                        document_id: doc.document_id,
-                        application_id: application.application_id || application.id,
-                        application_number: application.application_number,
-                        student_name: studentName,
-                        document_name: doc.document_type_name || 'Admission Document',
-                        original_file_name: doc.original_file_name,
-                      };
+                const seenTypeIds = new Set<string>();
+                for (const dt of configuredDocTypes) {
+                  seenTypeIds.add(dt.document_type_id);
+                  const match = uploadedByType.get(dt.document_type_id);
+                  consolidatedRows.push({
+                    key: dt.document_type_id,
+                    document_id: match?.document_id || null,
+                    document_type_id: dt.document_type_id,
+                    document_name: dt.document_name || match?.document_type_name || 'Document',
+                    is_mandatory: Boolean(dt.is_mandatory),
+                    uploaded: Boolean(match),
+                    original_file_name: match?.original_file_name || null,
+                    uploaded_at: match?.uploaded_at || null,
+                    verified_at: match?.verified_at || null,
+                    verify_status: match?.verify_status || 'not_uploaded',
+                    verification_remarks: match?.verification_remarks || null,
+                    rawDoc: match || null,
+                  });
+                }
 
-                      return (
-                        <div
-                          key={doc.document_id}
-                          className="p-4 bg-card border border-border rounded-xl space-y-2.5 shadow-xs"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="space-y-0.5">
-                              <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 text-xs">
-                                {doc.document_type_name || 'Admission Document'}
-                                {doc.original_file_name && (
-                                  <span className="text-[11px] font-normal text-slate-400 font-mono truncate max-w-[180px]">
-                                    ({doc.original_file_name})
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[11px] text-slate-400 flex items-center gap-2">
-                                <span>
-                                  Uploaded {new Date(doc.uploaded_at).toLocaleDateString()}
-                                </span>
-                                {doc.verified_at && (
-                                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                                    • Verified {new Date(doc.verified_at).toLocaleDateString()}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
+                for (const d of docs) {
+                  if (!seenTypeIds.has(d.document_type_id)) {
+                    consolidatedRows.push({
+                      key: d.document_id,
+                      document_id: d.document_id,
+                      document_type_id: d.document_type_id,
+                      document_name: d.document_type_name || 'Admission Document',
+                      is_mandatory: Boolean((d as any).is_mandatory),
+                      uploaded: true,
+                      original_file_name: d.original_file_name,
+                      uploaded_at: d.uploaded_at,
+                      verified_at: d.verified_at,
+                      verify_status: d.verify_status,
+                      verification_remarks: d.verification_remarks,
+                      rawDoc: d,
+                    });
+                  }
+                }
 
-                            <DocumentStatusBadge status={doc.verify_status} />
+                const uploadedRows = consolidatedRows.filter((r) => r.uploaded && r.document_id);
+                const eligibleToVerifyRows = uploadedRows.filter(
+                  (r) => r.verify_status !== 'verified',
+                );
+                const mandatoryRows = consolidatedRows.filter((r) => r.is_mandatory);
+                const hasMissingMandatory =
+                  mandatoryRows.some((r) => !r.uploaded) || uploadedRows.length === 0;
+                const hasRejectedMandatory = mandatoryRows.some(
+                  (r) =>
+                    r.verify_status === 'rejected' || r.verify_status === 'resubmission_requested',
+                );
+                const allMandatoryVerified =
+                  mandatoryRows.length > 0 &&
+                  mandatoryRows.every((r) => r.uploaded && r.verify_status === 'verified');
+                const anyVerified = uploadedRows.some((r) => r.verify_status === 'verified');
+
+                const aggregateStatus:
+                  'MISSING DOCUMENTS' | 'REJECTED' | 'VERIFIED' | 'PARTIALLY VERIFIED' | 'PENDING' =
+                  hasMissingMandatory
+                    ? 'MISSING DOCUMENTS'
+                    : hasRejectedMandatory
+                      ? 'REJECTED'
+                      : allMandatoryVerified
+                        ? 'VERIFIED'
+                        : anyVerified
+                          ? 'PARTIALLY VERIFIED'
+                          : 'PENDING';
+
+                const allUploadedSelected =
+                  uploadedRows.length > 0 &&
+                  uploadedRows.every((r) => selectedDocIds.includes(r.document_id!));
+                const selectedUploadedRows = uploadedRows.filter((r) =>
+                  selectedDocIds.includes(r.document_id!),
+                );
+
+                const toBulkItems = (rows: typeof uploadedRows): BulkDocumentItem[] =>
+                  rows.map((r) => ({
+                    document_id: r.document_id!,
+                    application_id: appId,
+                    document_name: r.document_name,
+                    original_file_name: r.original_file_name,
+                    verify_status: r.verify_status,
+                    student_name: studentName,
+                  }));
+
+                return (
+                  <div className="space-y-4">
+                    {/* Consolidated Student Document Verification Header */}
+                    <div className="p-4 bg-card border border-border rounded-xl space-y-3 shadow-xs">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                            <FileText className="w-4 h-4 text-blue-600" />
+                            Student Document Verification
                           </div>
+                          <div className="text-[11px] text-slate-500 mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                            <span>
+                              Student: <strong className="text-foreground">{studentName}</strong>
+                            </span>
+                            <span>
+                              App #:{' '}
+                              <strong className="font-mono text-foreground">
+                                {application.application_number}
+                              </strong>
+                            </span>
+                            {application.grade_name && (
+                              <span>
+                                Grade:{' '}
+                                <strong className="text-foreground">
+                                  {application.grade_name}
+                                </strong>
+                              </span>
+                            )}
+                            {(application as any).academic_year_name && (
+                              <span>
+                                AY:{' '}
+                                <strong className="text-foreground">
+                                  {(application as any).academic_year_name}
+                                </strong>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] font-bold ${
+                              aggregateStatus === 'VERIFIED'
+                                ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                                : aggregateStatus === 'REJECTED' ||
+                                    aggregateStatus === 'MISSING DOCUMENTS'
+                                  ? 'border-rose-300 bg-rose-50 text-rose-700'
+                                  : aggregateStatus === 'PARTIALLY VERIFIED'
+                                    ? 'border-blue-300 bg-blue-50 text-blue-700'
+                                    : 'border-amber-300 bg-amber-50 text-amber-700'
+                            }`}
+                          >
+                            {aggregateStatus}
+                          </Badge>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => navigate('/app/admissions/verification')}
+                            className="text-xs h-7 font-semibold gap-1"
+                          >
+                            Open Queue
+                            <ExternalLink className="w-3 h-3" />
+                          </Button>
+                        </div>
+                      </div>
 
-                          {doc.verification_remarks && (
-                            <div className="text-[11px] bg-slate-50 dark:bg-slate-800/60 p-2 rounded-lg text-slate-600 dark:text-slate-300 italic">
-                              Remarks: {doc.verification_remarks}
-                            </div>
-                          )}
+                      {/* Progress Bar */}
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[11px] font-semibold text-slate-500">
+                          <span>
+                            {docsSummary.verified} of {docsSummary.total} uploaded documents
+                            verified
+                          </span>
+                          <span className="text-blue-600 dark:text-blue-400 font-bold">
+                            {completionPercentage}%
+                          </span>
+                        </div>
+                        <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-emerald-500 transition-all duration-300 rounded-full"
+                            style={{ width: `${completionPercentage}%` }}
+                          />
+                        </div>
+                      </div>
 
-                          {/* Action buttons */}
-                          <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handlePreviewDocument(doc)}
-                              className="h-7 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/50 gap-1 px-2"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              Preview File
-                            </Button>
+                      {/* Bulk Selection & Actions Toolbar */}
+                      {uploadedRows.length > 0 && (
+                        <div className="pt-2.5 border-t border-border/60 flex flex-wrap items-center justify-between gap-2">
+                          <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold select-none">
+                            <Checkbox
+                              checked={allUploadedSelected}
+                              onCheckedChange={(checked) => {
+                                setSelectedDocIds(
+                                  checked ? uploadedRows.map((r) => r.document_id!) : [],
+                                );
+                              }}
+                            />
+                            <span>Select All Uploaded Documents ({uploadedRows.length})</span>
+                          </label>
 
-                            <div className="flex items-center gap-1.5">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setSelectedResubmitDoc(docPayload)}
-                                className="h-7 px-2 text-[11px] font-bold text-purple-700 border-purple-200 hover:bg-purple-50 dark:text-purple-300 dark:border-purple-800"
-                              >
-                                <RotateCcw className="w-3 h-3 mr-1" />
-                                Resubmit
-                              </Button>
-
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setSelectedRejectDoc(docPayload)}
-                                className="h-7 px-2 text-[11px] font-bold text-rose-700 border-rose-200 hover:bg-rose-50 dark:text-rose-300 dark:border-rose-800"
-                              >
-                                <XCircle className="w-3 h-3 mr-1" />
-                                Reject
-                              </Button>
-
-                              {!isVerified && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {selectedUploadedRows.length > 0 && (
+                              <>
                                 <Button
                                   type="button"
                                   size="sm"
-                                  onClick={() => setSelectedVerifyDoc(docPayload)}
+                                  onClick={() =>
+                                    setBulkActionState({
+                                      mode: 'verify',
+                                      docs: toBulkItems(selectedUploadedRows),
+                                    })
+                                  }
                                   className="h-7 px-2.5 text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white"
                                 >
-                                  <CheckCircle2 className="w-3 h-3 mr-1" />
-                                  Verify
+                                  Verify Selected Documents ({selectedUploadedRows.length})
                                 </Button>
-                              )}
-                            </div>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setBulkActionState({
+                                      mode: 'reject',
+                                      docs: toBulkItems(selectedUploadedRows),
+                                    })
+                                  }
+                                  className="h-7 px-2.5 text-[11px] font-bold text-rose-700 border-rose-200 hover:bg-rose-50"
+                                >
+                                  Reject Selected Documents ({selectedUploadedRows.length})
+                                </Button>
+                              </>
+                            )}
+                            {eligibleToVerifyRows.length > 0 && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  setBulkActionState({
+                                    mode: 'verify',
+                                    docs: toBulkItems(eligibleToVerifyRows),
+                                  })
+                                }
+                                className="h-7 px-2.5 text-[11px] font-bold text-emerald-700 border-emerald-300 hover:bg-emerald-50"
+                              >
+                                Verify All Eligible Documents ({eligibleToVerifyRows.length})
+                              </Button>
+                            )}
                           </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="p-8 text-center bg-white dark:bg-slate-900 border border-dashed rounded-xl space-y-2">
-                    <FileText className="w-8 h-8 text-slate-300 mx-auto" />
-                    <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                      No documents uploaded yet
+                      )}
                     </div>
-                    <div className="text-[11px] text-slate-400">
-                      Required admission documents can be uploaded in the downstream Document
-                      Verification desk.
-                    </div>
+
+                    {/* Consolidated Document Checklist */}
+                    {consolidatedRows.length > 0 ? (
+                      <div className="space-y-2.5">
+                        {consolidatedRows.map((row) => {
+                          const isVerified = row.verify_status === 'verified';
+                          const isChecked =
+                            Boolean(row.document_id) && selectedDocIds.includes(row.document_id!);
+                          const docPayload = row.rawDoc
+                            ? {
+                                document_id: row.document_id!,
+                                application_id: appId,
+                                application_number: application.application_number,
+                                student_name: studentName,
+                                document_name: row.document_name,
+                                original_file_name: row.original_file_name,
+                                verify_status: row.verify_status,
+                              }
+                            : null;
+
+                          return (
+                            <div
+                              key={row.key}
+                              className={`p-4 bg-card border rounded-xl space-y-2.5 shadow-xs ${
+                                isChecked
+                                  ? 'border-indigo-400 ring-1 ring-indigo-400/30'
+                                  : 'border-border'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-start gap-2.5 min-w-0">
+                                  {row.uploaded && row.document_id ? (
+                                    <Checkbox
+                                      className="mt-0.5"
+                                      checked={isChecked}
+                                      onCheckedChange={(checked) => {
+                                        setSelectedDocIds((prev) =>
+                                          checked
+                                            ? Array.from(new Set([...prev, row.document_id!]))
+                                            : prev.filter((id) => id !== row.document_id),
+                                        );
+                                      }}
+                                      aria-label={`Select ${row.document_name}`}
+                                    />
+                                  ) : (
+                                    <span className="w-4 h-4 mt-0.5 shrink-0" />
+                                  )}
+                                  <div className="space-y-0.5 min-w-0">
+                                    <div className="font-bold text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-1.5 text-xs">
+                                      <span>{row.document_name}</span>
+                                      <Badge variant="outline" className="text-[10px]">
+                                        {row.is_mandatory ? 'Mandatory' : 'Optional'}
+                                      </Badge>
+                                      {row.original_file_name && (
+                                        <span className="text-[11px] font-normal text-slate-400 font-mono truncate max-w-[180px]">
+                                          ({row.original_file_name})
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[11px] text-slate-400 flex items-center gap-2">
+                                      <span>
+                                        {row.uploaded_at
+                                          ? `Uploaded ${new Date(row.uploaded_at).toLocaleDateString()}`
+                                          : 'Not yet uploaded'}
+                                      </span>
+                                      {row.verified_at && (
+                                        <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                                          • Verified{' '}
+                                          {new Date(row.verified_at).toLocaleDateString()}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {row.uploaded ? (
+                                  <DocumentStatusBadge status={row.verify_status} />
+                                ) : (
+                                  <Badge variant="outline" className="text-[10px] text-slate-500">
+                                    Not Uploaded
+                                  </Badge>
+                                )}
+                              </div>
+
+                              {row.verification_remarks && (
+                                <div className="text-[11px] bg-slate-50 dark:bg-slate-800/60 p-2 rounded-lg text-slate-600 dark:text-slate-300 italic">
+                                  Remarks: {row.verification_remarks}
+                                </div>
+                              )}
+
+                              {row.uploaded && docPayload && row.rawDoc && (
+                                <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => handlePreviewDocument(row.rawDoc)}
+                                    className="h-7 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/50 gap-1 px-2"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                    Preview File
+                                  </Button>
+
+                                  <div className="flex items-center gap-1.5">
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => setSelectedResubmitDoc(docPayload)}
+                                      className="h-7 px-2 text-[11px] font-bold text-purple-700 border-purple-200 hover:bg-purple-50 dark:text-purple-300 dark:border-purple-800"
+                                    >
+                                      <RotateCcw className="w-3 h-3 mr-1" />
+                                      Resubmit
+                                    </Button>
+
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => setSelectedRejectDoc(docPayload)}
+                                      className="h-7 px-2 text-[11px] font-bold text-rose-700 border-rose-200 hover:bg-rose-50 dark:text-rose-300 dark:border-rose-800"
+                                    >
+                                      <XCircle className="w-3 h-3 mr-1" />
+                                      Reject
+                                    </Button>
+
+                                    {!isVerified && (
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        onClick={() => setSelectedVerifyDoc(docPayload)}
+                                        className="h-7 px-2.5 text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white"
+                                      >
+                                        <CheckCircle2 className="w-3 h-3 mr-1" />
+                                        Verify
+                                      </Button>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="p-8 text-center bg-white dark:bg-slate-900 border border-dashed rounded-xl space-y-2">
+                        <FileText className="w-8 h-8 text-slate-300 mx-auto" />
+                        <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                          No documents uploaded yet
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            )}
+                );
+              })()}
 
             {activeTab === 'assessment' && (
               <div className="space-y-4">
@@ -985,6 +1258,16 @@ export const ApplicationDetailsSheet: React.FC<ApplicationDetailsSheetProps> = (
         open={isPreviewOpen}
         onOpenChange={setIsPreviewOpen}
         document={previewDoc}
+      />
+
+      <BulkDocumentActionDialog
+        open={Boolean(bulkActionState)}
+        onOpenChange={(open) => !open && setBulkActionState(null)}
+        mode={bulkActionState?.mode || 'verify'}
+        documents={bulkActionState?.docs || []}
+        applicationId={application.application_id || application.id}
+        studentLabel={`${studentName} (${application.application_number})`}
+        onSuccess={() => setSelectedDocIds([])}
       />
 
       {/* Collect Fee Dialog */}

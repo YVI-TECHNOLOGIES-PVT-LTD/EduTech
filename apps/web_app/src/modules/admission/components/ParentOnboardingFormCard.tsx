@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   CheckCircle2,
   ClipboardCheck,
+  Eye,
   FileText,
   GraduationCap,
   HeartPulse,
@@ -20,10 +21,21 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { admissionApi } from '../admission.api';
+import { DocumentPreviewDialog, DocumentPreviewItem } from './document/DocumentPreviewDialog';
 import { toast } from 'sonner';
 import { useDispatch } from 'react-redux';
 import { apiSlice } from '@/app/store/apiSlice';
+
+const BLOOD_GROUP_OPTIONS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'Unknown'] as const;
 
 interface ParentOnboardingFormCardProps {
   applicationId: string;
@@ -51,6 +63,38 @@ export const ParentOnboardingFormCard: React.FC<ParentOnboardingFormCardProps> =
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [step, setStep] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [activeConsentModal, setActiveConsentModal] = useState<any | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<DocumentPreviewItem | null>(null);
+  const [hasScrolledToBottom, setHasScrolledToBottom] = useState(false);
+  const [modalCheckboxChecked, setModalCheckboxChecked] = useState(false);
+  const [missingConsentKeys, setMissingConsentKeys] = useState<string[]>([]);
+  const consentCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const openConsentModal = (consent: any) => {
+    setActiveConsentModal(consent);
+    const alreadyAccepted = consentChoices[consent.consent_key] === 'agree';
+    setHasScrolledToBottom(alreadyAccepted);
+    setModalCheckboxChecked(alreadyAccepted);
+  };
+
+  const handleConsentScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 10) {
+      setHasScrolledToBottom(true);
+    }
+  };
+
+  useEffect(() => {
+    if (!activeConsentModal) return;
+    const timer = setTimeout(() => {
+      const el = scrollContainerRef.current;
+      if (el && el.scrollHeight <= el.clientHeight + 4) {
+        setHasScrolledToBottom(true);
+      }
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [activeConsentModal]);
 
   const [onboardingData, setOnboardingData] = useState<any>(null);
   const [formData, setFormData] = useState<any>({
@@ -133,6 +177,42 @@ export const ParentOnboardingFormCard: React.FC<ParentOnboardingFormCardProps> =
   };
 
   const handleSubmitOnboarding = async () => {
+    if (submitting) return;
+
+    // Validate mandatory student/parent fields before submission
+    const missingFields: string[] = [];
+    if (!formData.student?.first_name?.trim()) missingFields.push('Student First Name');
+    if (!formData.student?.dob?.trim()) missingFields.push('Student Date of Birth');
+    if (!formData.student?.gender?.trim()) missingFields.push('Student Gender');
+    if (!formData.student?.blood_group?.trim()) missingFields.push('Student Blood Group');
+    if (!formData.parent?.first_name?.trim()) missingFields.push('Parent First Name');
+    if (!formData.parent?.phone?.trim()) missingFields.push('Parent Phone');
+    if (!formData.parent?.relationship?.trim()) missingFields.push('Parent Relationship');
+    if (missingFields.length > 0) {
+      const msg = `Please complete mandatory onboarding fields: ${missingFields.join(', ')}`;
+      setErrorMsg(msg);
+      toast.error(msg);
+      return;
+    }
+
+    // Validate mandatory consents
+    const currentConsents: any[] = onboardingData?.consents || [];
+    const incompleteMandatory = currentConsents.filter(
+      (c) => c.is_mandatory && consentChoices[c.consent_key] !== 'agree',
+    );
+    if (incompleteMandatory.length > 0) {
+      const missingKeys = incompleteMandatory.map((c) => c.consent_key);
+      setMissingConsentKeys(missingKeys);
+      const msg =
+        'Please read and accept both mandatory school declarations to proceed with student onboarding.';
+      setErrorMsg(msg);
+      toast.error(msg);
+      const firstEl = consentCardRefs.current[missingKeys[0]];
+      firstEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
+    setMissingConsentKeys([]);
     setSubmitting(true);
     setErrorMsg(null);
     try {
@@ -433,6 +513,26 @@ export const ParentOnboardingFormCard: React.FC<ParentOnboardingFormCardProps> =
                 </select>
               </div>
               <div>
+                <label className="font-bold block mb-1">Blood Group *</label>
+                <select
+                  value={formData.student?.blood_group || ''}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      student: { ...formData.student, blood_group: e.target.value },
+                    })
+                  }
+                  className="w-full border rounded-lg px-3 py-2 bg-background"
+                >
+                  <option value="">Select blood group...</option>
+                  {BLOOD_GROUP_OPTIONS.map((bg) => (
+                    <option key={bg} value={bg}>
+                      {bg}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
                 <label className="font-bold block mb-1">Nationality (Optional)</label>
                 <input
                   value={formData.student?.nationality || ''}
@@ -716,26 +816,55 @@ export const ParentOnboardingFormCard: React.FC<ParentOnboardingFormCardProps> =
                         </p>
                       )}
                     </div>
-                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border bg-background hover:bg-muted cursor-pointer font-bold">
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>
-                        {uploadingTypeId === doc.document_type_id
-                          ? 'Uploading...'
-                          : doc.uploaded
-                            ? 'Replace'
-                            : 'Upload'}
-                      </span>
-                      <input
-                        type="file"
-                        className="hidden"
-                        accept=".pdf,.jpg,.jpeg,.png,.webp"
-                        disabled={uploadingTypeId === doc.document_type_id}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) handleDocumentUpload(doc.document_type_id, file);
-                        }}
-                      />
-                    </label>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {doc.uploaded && doc.document_id && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setPreviewDoc({
+                              document_id: doc.document_id,
+                              application_id: applicationId,
+                              application_number: onboardingData?.application_number,
+                              student_name:
+                                `${formData.student?.first_name || ''} ${formData.student?.last_name || ''}`.trim() ||
+                                undefined,
+                              document_name: doc.document_name,
+                              original_file_name: doc.original_file_name,
+                              verify_status: doc.verify_status,
+                              verification_remarks: doc.verification_remarks,
+                              uploaded_at: doc.uploaded_at,
+                              is_mandatory: doc.is_mandatory,
+                            })
+                          }
+                          className="h-8 px-2.5 text-xs font-semibold gap-1.5"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Preview</span>
+                        </Button>
+                      )}
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border bg-background hover:bg-muted cursor-pointer font-bold">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>
+                          {uploadingTypeId === doc.document_type_id
+                            ? 'Uploading...'
+                            : doc.uploaded
+                              ? 'Replace'
+                              : 'Upload'}
+                        </span>
+                        <input
+                          type="file"
+                          className="hidden"
+                          accept=".pdf,.jpg,.jpeg,.png,.webp"
+                          disabled={uploadingTypeId === doc.document_type_id}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) handleDocumentUpload(doc.document_type_id, file);
+                          }}
+                        />
+                      </label>
+                    </div>
                   </div>
                 ))
               )}
@@ -745,55 +874,190 @@ export const ParentOnboardingFormCard: React.FC<ParentOnboardingFormCardProps> =
           {/* Step 5: Consents & Submit */}
           {step === 4 && (
             <div className="space-y-3 text-xs">
-              {consents.map((c: any) => {
-                const choice = consentChoices[c.consent_key] || 'unanswered';
-                return (
-                  <div key={c.consent_key} className="p-3.5 rounded-xl border space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold">{c.title}</span>
-                      <div className="flex items-center gap-1.5">
-                        <Badge variant="outline" className="text-[10px]">
-                          v{c.version}
-                        </Badge>
-                        <Badge
-                          variant={c.is_mandatory ? 'default' : 'outline'}
-                          className="text-[10px]"
+              {consents.some((c: any) => consentChoices[c.consent_key] !== 'agree') && (
+                <div className="p-3 rounded-xl border border-amber-200 bg-amber-50/70 dark:bg-amber-950/20 text-amber-800 dark:text-amber-300 text-[11px] flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>
+                    Please read and accept both mandatory school declarations to proceed with
+                    student onboarding.
+                  </span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {consents.map((c: any) => {
+                  const choice = consentChoices[c.consent_key] || 'unanswered';
+                  const isAccepted = choice === 'agree';
+                  const isMissing = missingConsentKeys.includes(c.consent_key) || !isAccepted;
+                  const shortSummary =
+                    (c.content || '').split('\n\n')[0] ||
+                    'Review and accept this mandatory institutional declaration.';
+                  return (
+                    <div
+                      key={c.consent_key}
+                      ref={(el) => {
+                        consentCardRefs.current[c.consent_key] = el;
+                      }}
+                      className={`p-4 rounded-xl border transition-all flex flex-col justify-between gap-3 ${
+                        missingConsentKeys.includes(c.consent_key) && !isAccepted
+                          ? 'border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/30 dark:bg-rose-950/20'
+                          : isAccepted
+                            ? 'border-emerald-300 bg-emerald-50/30 dark:bg-emerald-950/10'
+                            : 'border-amber-200/80 bg-card'
+                      }`}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant="default" className="text-[10px]">
+                              MANDATORY
+                            </Badge>
+                            <Badge variant="outline" className="text-[10px]">
+                              v{c.version}
+                            </Badge>
+                          </div>
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] ${
+                              isAccepted
+                                ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                : 'border-amber-300 bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
+                            }`}
+                          >
+                            {isAccepted ? 'Accepted' : 'Pending'}
+                          </Badge>
+                        </div>
+
+                        <h4 className="font-bold text-sm text-foreground leading-snug">
+                          {c.title}
+                        </h4>
+                        <p className="text-[11px] text-muted-foreground leading-relaxed line-clamp-3">
+                          {shortSummary}
+                        </p>
+                      </div>
+
+                      <div className="pt-2 border-t flex items-center justify-between gap-2">
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            isAccepted
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : isMissing
+                                ? 'text-amber-700 dark:text-amber-300'
+                                : 'text-muted-foreground'
+                          }`}
                         >
-                          {c.is_mandatory ? 'Mandatory' : 'Optional'}
-                        </Badge>
+                          {isAccepted ? 'Read & Accepted' : 'Scroll to read & accept'}
+                        </span>
+                        <Button
+                          type="button"
+                          variant={isAccepted ? 'outline' : 'default'}
+                          size="sm"
+                          onClick={() => openConsentModal(c)}
+                          className={`text-[11px] h-8 px-3 gap-1.5 shrink-0 ${
+                            isAccepted ? '' : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                          }`}
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          {isAccepted ? 'View & Review' : 'View & Read'}
+                        </Button>
                       </div>
                     </div>
-                    <p className="text-[11px] text-muted-foreground leading-relaxed">{c.content}</p>
-                    <div className="flex items-center gap-4 pt-1">
-                      <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
-                        <input
-                          type="radio"
-                          name={`consent-${c.consent_key}`}
-                          checked={choice === 'agree'}
-                          onChange={() =>
-                            setConsentChoices({ ...consentChoices, [c.consent_key]: 'agree' })
-                          }
-                        />
-                        <span>Agree</span>
-                      </label>
-                      <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
-                        <input
-                          type="radio"
-                          name={`consent-${c.consent_key}`}
-                          checked={choice === 'do_not_agree'}
-                          onChange={() =>
-                            setConsentChoices({
-                              ...consentChoices,
-                              [c.consent_key]: 'do_not_agree',
-                            })
-                          }
-                        />
-                        <span>Do Not Agree</span>
-                      </label>
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+
+              {/* Scroll-to-Read Consent Modal */}
+              <Dialog
+                open={Boolean(activeConsentModal)}
+                onOpenChange={(open) => {
+                  if (!open) setActiveConsentModal(null);
+                }}
+              >
+                <DialogContent className="sm:max-w-lg">
+                  {activeConsentModal && (
+                    <>
+                      <DialogHeader>
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                          <Badge variant="default" className="text-[10px]">
+                            MANDATORY
+                          </Badge>
+                          <Badge variant="outline" className="text-[10px]">
+                            Version {activeConsentModal.version}
+                          </Badge>
+                        </div>
+                        <DialogTitle className="text-base font-bold">
+                          {activeConsentModal.title}
+                        </DialogTitle>
+                        <DialogDescription className="text-xs">
+                          Please scroll through and read the complete declaration below before
+                          accepting.
+                        </DialogDescription>
+                      </DialogHeader>
+
+                      <div
+                        ref={scrollContainerRef}
+                        onScroll={handleConsentScroll}
+                        className="h-60 overflow-y-scroll rounded-lg border bg-muted/20 p-4 text-xs leading-relaxed text-foreground whitespace-pre-line"
+                      >
+                        {activeConsentModal.content}
+                      </div>
+
+                      {!hasScrolledToBottom && (
+                        <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
+                          Scroll to the bottom of the declaration to enable the acceptance checkbox.
+                        </p>
+                      )}
+
+                      <div className="pt-1">
+                        <label
+                          className={`inline-flex items-start gap-2.5 text-xs font-semibold select-none ${
+                            hasScrolledToBottom
+                              ? 'cursor-pointer text-foreground'
+                              : 'cursor-not-allowed text-muted-foreground opacity-60'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            disabled={!hasScrolledToBottom}
+                            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50"
+                            checked={modalCheckboxChecked}
+                            onChange={(e) => setModalCheckboxChecked(e.target.checked)}
+                          />
+                          <span>I have read and understood the above declaration and agree.</span>
+                        </label>
+                      </div>
+
+                      <DialogFooter className="gap-2 sm:gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setActiveConsentModal(null)}
+                          className="text-xs"
+                        >
+                          Close
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={!hasScrolledToBottom || !modalCheckboxChecked}
+                          onClick={() => {
+                            const key = activeConsentModal.consent_key;
+                            setConsentChoices((prev) => ({ ...prev, [key]: 'agree' }));
+                            setMissingConsentKeys((prev) => prev.filter((k) => k !== key));
+                            setActiveConsentModal(null);
+                            toast.success(`${activeConsentModal.title} accepted`);
+                          }}
+                          className="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                          Agree &amp; Continue
+                        </Button>
+                      </DialogFooter>
+                    </>
+                  )}
+                </DialogContent>
+              </Dialog>
             </div>
           )}
 
@@ -823,7 +1087,15 @@ export const ParentOnboardingFormCard: React.FC<ParentOnboardingFormCardProps> =
               {step < STEPS.length - 1 ? (
                 <Button
                   size="sm"
-                  onClick={() => setStep((s) => Math.min(STEPS.length - 1, s + 1))}
+                  onClick={() => {
+                    if (step === 0 && !formData.student?.blood_group?.trim()) {
+                      setErrorMsg('Please select the student Blood Group before continuing.');
+                      toast.error('Please select the student Blood Group before continuing.');
+                      return;
+                    }
+                    setErrorMsg(null);
+                    setStep((s) => Math.min(STEPS.length - 1, s + 1));
+                  }}
                   className="text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
                 >
                   Next <ArrowRight className="w-3.5 h-3.5 ml-1" />
@@ -831,18 +1103,32 @@ export const ParentOnboardingFormCard: React.FC<ParentOnboardingFormCardProps> =
               ) : (
                 <Button
                   size="sm"
-                  disabled={submitting}
+                  disabled={
+                    submitting ||
+                    consents.some(
+                      (c: any) => c.is_mandatory && consentChoices[c.consent_key] !== 'agree',
+                    )
+                  }
                   onClick={handleSubmitOnboarding}
-                  className="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white"
+                  className="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-                  {submitting ? 'Submitting Onboarding...' : 'Submit Onboarding & Consent'}
+                  {submitting ? 'Submitting Onboarding...' : 'Proceed with Onboarding'}
                 </Button>
               )}
             </div>
           </div>
         </div>
       )}
+
+      <DocumentPreviewDialog
+        open={Boolean(previewDoc)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewDoc(null);
+        }}
+        document={previewDoc}
+        showVerificationActions={false}
+      />
     </Card>
   );
 };

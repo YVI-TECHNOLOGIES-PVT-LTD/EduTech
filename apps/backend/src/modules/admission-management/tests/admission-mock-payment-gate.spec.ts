@@ -594,7 +594,11 @@ async function runTests() {
       '11111111-1111-4111-8111-111111111111',
       true,
     );
-    assert.strictEqual(form.consents.find((c) => !c.is_mandatory)?.choice, 'unanswered');
+    assert.strictEqual(form.consents.length, 2);
+    assert.strictEqual(
+      form.consents.every((c) => c.is_mandatory),
+      true,
+    );
 
     await assert.rejects(
       () =>
@@ -602,9 +606,9 @@ async function runTests() {
           'app-1',
           '11111111-1111-4111-8111-111111111111',
           {
-            student: { first_name: 'Aarav', dob: '2019-05-10', gender: 'male' },
+            student: { first_name: 'Aarav', dob: '2019-05-10', gender: 'male', blood_group: 'O+' },
             parent: { first_name: 'Rajesh', phone: '9876543210', relationship: 'father' },
-            consents: [{ consent_key: 'code_of_conduct_and_attendance', choice: 'agree' }],
+            consents: [{ consent_key: 'code_of_conduct_and_policies', choice: 'agree' }],
           },
           'org-1',
           true,
@@ -617,11 +621,11 @@ async function runTests() {
       'app-1',
       '11111111-1111-4111-8111-111111111111',
       {
-        student: { first_name: 'Aarav', dob: '2019-05-10', gender: 'male' },
+        student: { first_name: 'Aarav', dob: '2019-05-10', gender: 'male', blood_group: 'O+' },
         parent: { first_name: 'Rajesh', phone: '9876543210', relationship: 'father' },
         consents: [
-          { consent_key: 'code_of_conduct_and_attendance', choice: 'agree' },
-          { consent_key: 'emergency_medical_authorization', choice: 'agree' },
+          { consent_key: 'code_of_conduct_and_policies', choice: 'agree' },
+          { consent_key: 'general_permissions_and_medical', choice: 'agree' },
         ],
       },
       'org-1',
@@ -638,11 +642,11 @@ async function runTests() {
       'app-1',
       '11111111-1111-4111-8111-111111111111',
       {
-        student: { first_name: 'Aarav', dob: '2019-05-10', gender: 'male' },
+        student: { first_name: 'Aarav', dob: '2019-05-10', gender: 'male', blood_group: 'O+' },
         parent: { first_name: 'Rajesh', phone: '9876543210', relationship: 'father' },
         consents: [
-          { consent_key: 'code_of_conduct_and_attendance', choice: 'agree' },
-          { consent_key: 'emergency_medical_authorization', choice: 'agree' },
+          { consent_key: 'code_of_conduct_and_policies', choice: 'agree' },
+          { consent_key: 'general_permissions_and_medical', choice: 'agree' },
         ],
       },
       'org-1',

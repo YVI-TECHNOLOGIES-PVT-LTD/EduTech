@@ -47,6 +47,7 @@ export interface ParentChildDto {
   full_name: string;
   dob: string | null;
   gender: string | null;
+  blood_group?: string | null;
   nationality?: string | null;
   admission_date: string | null;
   guardian?: {
