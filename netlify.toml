@@ -8,6 +8,7 @@
 [build.environment]
   NODE_VERSION = "20"
   PNPM_VERSION = "9.15.4"
+  SECRETS_SCAN_OMIT_KEYS = "PORT,NODE_ENV"
 
 [context.production.environment]
   # Production API URL
