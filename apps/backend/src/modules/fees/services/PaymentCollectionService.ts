@@ -597,7 +597,7 @@ export class PaymentCollectionService {
       remainingPayable = Math.max(0, this.roundMoney(dueAmount - allocated));
     }
 
-    if (amount > remainingPayable) {
+    if (amount > remainingPayable + 0.001) {
       const err: any = new Error(
         `Amount exceeds remaining payable balance of ${remainingPayable.toFixed(2)}`,
       );

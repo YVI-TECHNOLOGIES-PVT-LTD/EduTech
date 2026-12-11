@@ -95,8 +95,6 @@ export function ParentAdmissionStatusPage() {
 
   const [isAcceptingOffer, setIsAcceptingOffer] = React.useState(false);
   const [workflowState, setWorkflowState] = React.useState<any>(null);
-  const [isSimulatingPayment, setIsSimulatingPayment] = React.useState(false);
-  const [mockPaymentMethod, setMockPaymentMethod] = React.useState('mock_upi');
   const dispatch = useDispatch();
 
   const loadWorkflow = React.useCallback(async () => {
@@ -121,9 +119,18 @@ export function ParentAdmissionStatusPage() {
         response: 'accepted',
         remarks: 'Accepted via Parent Portal',
       });
-      dispatch(apiSlice.util.invalidateTags(['ParentPortal', 'Application']));
+      dispatch(
+        apiSlice.util.invalidateTags([
+          'ParentPortal',
+          'Application',
+          'Student',
+          'Parent',
+          'Enrollment',
+          'FeePayment',
+        ]),
+      );
       toast.success(
-        'Admission offer accepted! Please complete the DEMO / MOCK First-Quarter Payment below to unlock student registration.',
+        'Admission offer accepted! Please complete the First-Term Fee Payment via Razorpay below to unlock student registration.',
       );
       await Promise.all([refetchApps(), refetchDecision(), refetchFee(), loadWorkflow()]);
     } catch (err: any) {
@@ -147,44 +154,6 @@ export function ParentAdmissionStatusPage() {
       toast.error(err?.response?.data?.error || err?.message || 'Failed to decline offer');
     } finally {
       setIsAcceptingOffer(false);
-    }
-  };
-
-  const handleSimulateMockPayment = async (outcome: 'successful' | 'failed' | 'cancelled') => {
-    if (!activeApplicationId) return;
-    setIsSimulatingPayment(true);
-    try {
-      const res: any = await admissionApi.simulateMockPayment(activeApplicationId, {
-        outcome,
-        mock_payment_reference: workflowState?.mock_payment?.mock_payment_reference,
-        payment_method: mockPaymentMethod,
-      });
-      const data = res?.data || res;
-      if (data?.verified) {
-        dispatch(
-          apiSlice.util.invalidateTags([
-            'ParentPortal',
-            'Application',
-            'Student',
-            'Parent',
-            'Enrollment',
-          ]),
-        );
-        toast.success(
-          data?.student?.admission_no
-            ? `Payment verified! Student registered (${data.student.admission_no}) & Parent Onboarding Activated.`
-            : 'DEMO / MOCK PAYMENT verified by backend! Student registration is now unlocked.',
-        );
-      } else if (outcome === 'failed') {
-        toast.error('Simulated Mock Payment failed. Student remains unregistered. You may retry.');
-      } else {
-        toast.warning('Mock payment cancelled. Student remains unregistered.');
-      }
-      await Promise.all([refetchApps(), loadWorkflow()]);
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || err?.message || 'Mock payment simulation failed');
-    } finally {
-      setIsSimulatingPayment(false);
     }
   };
 
@@ -756,6 +725,15 @@ export function ParentAdmissionStatusPage() {
                               application_id: activeApplicationId || '',
                               enrollment_id: workflowState?.enrollment_id || '',
                             }}
+                            prefill={{
+                              name:
+                                (activeApplication as any)?.leads?.contact_name ||
+                                studentName ||
+                                undefined,
+                              email: (activeApplication as any)?.leads?.contact_email || undefined,
+                              contact:
+                                (activeApplication as any)?.leads?.contact_phone || undefined,
+                            }}
                             buttonText={`Pay First-Term Fee via Razorpay (₹${Number(
                               workflowState?.finance_payment?.remaining_payable_amount ??
                                 workflowState?.fee_breakdown?.final_q1_payable ??
@@ -769,6 +747,7 @@ export function ParentAdmissionStatusPage() {
                                   'Student',
                                   'Parent',
                                   'Enrollment',
+                                  'FeePayment',
                                 ]),
                               );
                               toast.success(

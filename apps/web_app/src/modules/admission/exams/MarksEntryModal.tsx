@@ -215,8 +215,8 @@ export const MarksEntryModal: React.FC<MarksEntryModalProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-xl p-0 overflow-hidden border border-border shadow-2xl rounded-2xl bg-card">
-        <div className="bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-700 p-6 text-white">
+      <DialogContent className="max-w-xl max-h-[90vh] p-0 flex flex-col gap-0 overflow-hidden border border-border shadow-2xl rounded-2xl bg-card">
+        <div className="shrink-0 bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-700 p-6 text-white">
           <DialogHeader className="space-y-1">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-black uppercase tracking-wider bg-white/20 px-2.5 py-0.5 rounded-full backdrop-blur-sm text-white border border-white/30">
@@ -236,7 +236,7 @@ export const MarksEntryModal: React.FC<MarksEntryModalProps> = ({
           </DialogHeader>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
           {/* Score & Calculation Matrix */}
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">

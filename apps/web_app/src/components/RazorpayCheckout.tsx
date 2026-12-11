@@ -206,13 +206,16 @@ export const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
             }
 
             const rawData = verifyRes.data?.data || verifyRes.data;
+            const isCommittedStatus =
+              rawData?.status === 'committed' ||
+              (useParentFeesApi && rawData?.status === 'success');
             const data =
               verifyRes.data?.success !== undefined
                 ? {
                     success: verifyRes.data.success,
                     ...rawData,
-                    status: rawData?.status || 'committed',
-                    ledger_updated: true,
+                    status: isCommittedStatus ? 'committed' : rawData?.status || 'committed',
+                    ledger_updated: rawData?.ledger_updated ?? true,
                   }
                 : rawData;
 
@@ -224,7 +227,8 @@ export const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
                 setPaymentResult({
                   orderId: response.razorpay_order_id,
                   paymentId: response.razorpay_payment_id,
-                  receiptNumber: data.receipt_number || data.receipt?.receipt_no,
+                  receiptNumber:
+                    data.receipt_number || data.receipt?.receipt_number || data.receipt?.receipt_no,
                   transactionId: data.transaction_id,
                   message: 'Payment committed to EduTrack ledger',
                   isDemo: false,
