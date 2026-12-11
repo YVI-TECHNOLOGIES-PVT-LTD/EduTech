@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   BookOpen,
@@ -13,14 +13,27 @@ import {
   Clock,
   Award,
   Layers,
+  Pencil,
+  Upload,
+  Eye,
+  FileCheck2,
+  AlertTriangle,
+  CheckCircle2,
 } from 'lucide-react';
 import { PageContainer, PageHeader, SectionHeader } from '@/components/layout/PageLayout';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { getInitials } from '@/lib/utils';
-import { useGetParentChildProfileQuery } from '@/shared/api/parentPortal.api';
+import {
+  useGetParentChildProfileQuery,
+  useUpdateParentChildProfileMutation,
+  useGetParentChildDocumentsQuery,
+  useUploadParentChildDocumentMutation,
+  useLazyGetParentChildDocumentSignedUrlQuery,
+} from '@/shared/api/parentPortal.api';
 import { useParentSelectedChild } from '../hooks/useParentSelectedChild';
 import {
   ParentErrorState,
@@ -47,6 +60,158 @@ export const ParentChildrenPage: React.FC = () => {
   } = useGetParentChildProfileQuery(selectedChildId || '', {
     skip: !selectedChildId,
   });
+
+  const { data: docsData, isLoading: isDocsLoading } = useGetParentChildDocumentsQuery(
+    selectedChildId || '',
+    { skip: !selectedChildId },
+  );
+  const [updateChildProfile, { isLoading: isSavingProfile }] =
+    useUpdateParentChildProfileMutation();
+  const [uploadChildDocument, { isLoading: isUploadingDoc }] =
+    useUploadParentChildDocumentMutation();
+  const [fetchDocSignedUrl] = useLazyGetParentChildDocumentSignedUrlQuery();
+
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileForm, setProfileForm] = useState({
+    first_name: '',
+    last_name: '',
+    dob: '',
+    gender: '',
+    nationality: '',
+    parent_email: '',
+    parent_occupation: '',
+    previous_school_name: '',
+    previous_school_board: '',
+    previous_grade: '',
+    previous_school_year: '',
+  });
+  const [profileErrors, setProfileErrors] = useState<Record<string, string>>({});
+  const [actionMsg, setActionMsg] = useState<{ type: 'error' | 'success'; text: string } | null>(
+    null,
+  );
+  const [uploadingTypeId, setUploadingTypeId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const c = profileData?.child;
+    if (!c) return;
+    setProfileForm({
+      first_name: c.first_name || '',
+      last_name: c.last_name || '',
+      dob: c.dob ? String(c.dob).slice(0, 10) : '',
+      gender: c.gender || '',
+      nationality: c.nationality || '',
+      parent_email: c.guardian?.email || '',
+      parent_occupation: c.guardian?.occupation || '',
+      previous_school_name: c.previous_school?.previous_school_name || '',
+      previous_school_board: c.previous_school?.previous_school_board || '',
+      previous_grade: c.previous_school?.previous_grade || '',
+      previous_school_year: c.previous_school?.previous_school_year || '',
+    });
+    setProfileErrors({});
+  }, [profileData]);
+
+  const handleSaveChildProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedChildId) return;
+    const errs: Record<string, string> = {};
+    if (!profileForm.first_name.trim()) {
+      errs.first_name = 'First name is required.';
+    }
+    if (profileForm.dob) {
+      const d = new Date(profileForm.dob);
+      if (Number.isNaN(d.getTime()) || d > new Date()) {
+        errs.dob = 'Date of birth must be a valid date in the past.';
+      }
+    }
+    if (
+      profileForm.parent_email.trim() &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profileForm.parent_email.trim())
+    ) {
+      errs.parent_email = 'Enter a valid email address.';
+    }
+    if (
+      (profileForm.previous_school_board.trim() ||
+        profileForm.previous_grade.trim() ||
+        profileForm.previous_school_year.trim()) &&
+      !profileForm.previous_school_name.trim()
+    ) {
+      errs.previous_school_name =
+        'Previous school name is required when previous board, grade, or year is entered.';
+    }
+    setProfileErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+
+    setActionMsg(null);
+    try {
+      await updateChildProfile({
+        childId: selectedChildId,
+        data: {
+          first_name: profileForm.first_name.trim(),
+          last_name: profileForm.last_name.trim() || null,
+          dob: profileForm.dob || null,
+          gender: profileForm.gender || null,
+          nationality: profileForm.nationality.trim() || null,
+          parent_email: profileForm.parent_email.trim() || null,
+          parent_occupation: profileForm.parent_occupation.trim() || null,
+          previous_school_name: profileForm.previous_school_name.trim() || null,
+          previous_school_board: profileForm.previous_school_board.trim() || null,
+          previous_grade: profileForm.previous_grade.trim() || null,
+          previous_school_year: profileForm.previous_school_year.trim() || null,
+        },
+      }).unwrap();
+      setEditingProfile(false);
+      setActionMsg({ type: 'success', text: 'Student & guardian details updated.' });
+    } catch (err: any) {
+      setActionMsg({
+        type: 'error',
+        text: err?.data?.error?.message || err?.data?.message || 'Failed to save profile details.',
+      });
+    }
+  };
+
+  const handleUploadDoc = async (documentTypeId: string, file?: File) => {
+    if (!selectedChildId || !file) return;
+    const allowed = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    if (!allowed.includes(file.type.toLowerCase())) {
+      setActionMsg({
+        type: 'error',
+        text: 'Unsupported file type. Please upload PDF, JPG, PNG, or WEBP.',
+      });
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setActionMsg({ type: 'error', text: 'File size must not exceed 10 MB.' });
+      return;
+    }
+    setUploadingTypeId(documentTypeId);
+    setActionMsg(null);
+    try {
+      await uploadChildDocument({ childId: selectedChildId, documentTypeId, file }).unwrap();
+      setActionMsg({
+        type: 'success',
+        text: `Uploaded "${file.name}". Status: Pending Verification.`,
+      });
+    } catch (err: any) {
+      setActionMsg({
+        type: 'error',
+        text: err?.data?.error?.message || err?.data?.message || 'Failed to upload document.',
+      });
+    } finally {
+      setUploadingTypeId(null);
+    }
+  };
+
+  const handleViewDoc = async (documentId: string) => {
+    if (!selectedChildId) return;
+    try {
+      const res = await fetchDocSignedUrl({ childId: selectedChildId, documentId }).unwrap();
+      if (res?.signed_url) {
+        window.open(res.signed_url, '_blank', 'noopener,noreferrer');
+      }
+    } catch {
+      setActionMsg({ type: 'error', text: 'Failed to open document preview link.' });
+    }
+  };
 
   if (isListLoading) {
     return (
@@ -453,6 +618,376 @@ export const ParentChildrenPage: React.FC = () => {
                   </Card>
                 </div>
               )}
+
+              {actionMsg && (
+                <div
+                  className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
+                    actionMsg.type === 'error'
+                      ? 'border-red-200 bg-red-50 text-red-700'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  }`}
+                >
+                  {actionMsg.type === 'error' ? (
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{actionMsg.text}</span>
+                </div>
+              )}
+
+              {/* Student & Guardian Information (NEW-001) */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <SectionHeader
+                    title="Student & Guardian Information"
+                    description="Mandatory fields are marked with *. Optional fields can remain blank."
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={editingProfile ? 'outline' : 'default'}
+                    onClick={() => setEditingProfile((v) => !v)}
+                  >
+                    <Pencil className="w-3.5 h-3.5 mr-1.5" />
+                    {editingProfile ? 'Cancel Edit' : 'Update Information'}
+                  </Button>
+                </div>
+
+                {editingProfile && (
+                  <Card className="p-5 rounded-2xl border-border bg-card">
+                    <form onSubmit={handleSaveChildProfile} noValidate className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold">
+                            First Name <span className="text-red-600">*</span>
+                          </label>
+                          <Input
+                            value={profileForm.first_name}
+                            onChange={(e) =>
+                              setProfileForm((p) => ({ ...p, first_name: e.target.value }))
+                            }
+                          />
+                          {profileErrors.first_name && (
+                            <p className="text-[11px] text-red-600">{profileErrors.first_name}</p>
+                          )}
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold">
+                            Last Name{' '}
+                            <span className="text-muted-foreground font-normal">(Optional)</span>
+                          </label>
+                          <Input
+                            value={profileForm.last_name}
+                            onChange={(e) =>
+                              setProfileForm((p) => ({ ...p, last_name: e.target.value }))
+                            }
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold">
+                            Date of Birth{' '}
+                            <span className="text-muted-foreground font-normal">(Optional)</span>
+                          </label>
+                          <Input
+                            type="date"
+                            value={profileForm.dob}
+                            onChange={(e) => setProfileForm((p) => ({ ...p, dob: e.target.value }))}
+                          />
+                          {profileErrors.dob && (
+                            <p className="text-[11px] text-red-600">{profileErrors.dob}</p>
+                          )}
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold">
+                            Gender{' '}
+                            <span className="text-muted-foreground font-normal">(Optional)</span>
+                          </label>
+                          <select
+                            value={profileForm.gender}
+                            onChange={(e) =>
+                              setProfileForm((p) => ({ ...p, gender: e.target.value }))
+                            }
+                            className="w-full h-9 rounded-lg border border-input bg-background px-2.5 text-sm"
+                          >
+                            <option value="">Not specified</option>
+                            <option value="male">Male</option>
+                            <option value="female">Female</option>
+                            <option value="other">Other</option>
+                          </select>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold">
+                            Nationality{' '}
+                            <span className="text-muted-foreground font-normal">(Optional)</span>
+                          </label>
+                          <Input
+                            value={profileForm.nationality}
+                            onChange={(e) =>
+                              setProfileForm((p) => ({ ...p, nationality: e.target.value }))
+                            }
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold">
+                            Guardian Email{' '}
+                            <span className="text-muted-foreground font-normal">(Optional)</span>
+                          </label>
+                          <Input
+                            type="email"
+                            value={profileForm.parent_email}
+                            onChange={(e) =>
+                              setProfileForm((p) => ({ ...p, parent_email: e.target.value }))
+                            }
+                          />
+                          {profileErrors.parent_email && (
+                            <p className="text-[11px] text-red-600">{profileErrors.parent_email}</p>
+                          )}
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold">
+                            Guardian Occupation{' '}
+                            <span className="text-muted-foreground font-normal">(Optional)</span>
+                          </label>
+                          <Input
+                            value={profileForm.parent_occupation}
+                            onChange={(e) =>
+                              setProfileForm((p) => ({ ...p, parent_occupation: e.target.value }))
+                            }
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold">
+                            Previous School Name{' '}
+                            <span className="text-muted-foreground font-normal">
+                              (Required if board/grade/year entered)
+                            </span>
+                          </label>
+                          <Input
+                            value={profileForm.previous_school_name}
+                            onChange={(e) =>
+                              setProfileForm((p) => ({
+                                ...p,
+                                previous_school_name: e.target.value,
+                              }))
+                            }
+                          />
+                          {profileErrors.previous_school_name && (
+                            <p className="text-[11px] text-red-600">
+                              {profileErrors.previous_school_name}
+                            </p>
+                          )}
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold">
+                            Previous Board{' '}
+                            <span className="text-muted-foreground font-normal">(Optional)</span>
+                          </label>
+                          <Input
+                            value={profileForm.previous_school_board}
+                            onChange={(e) =>
+                              setProfileForm((p) => ({
+                                ...p,
+                                previous_school_board: e.target.value,
+                              }))
+                            }
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold">
+                            Previous Grade{' '}
+                            <span className="text-muted-foreground font-normal">(Optional)</span>
+                          </label>
+                          <Input
+                            value={profileForm.previous_grade}
+                            onChange={(e) =>
+                              setProfileForm((p) => ({ ...p, previous_grade: e.target.value }))
+                            }
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold">
+                            Previous Academic Year{' '}
+                            <span className="text-muted-foreground font-normal">(Optional)</span>
+                          </label>
+                          <Input
+                            value={profileForm.previous_school_year}
+                            onChange={(e) =>
+                              setProfileForm((p) => ({
+                                ...p,
+                                previous_school_year: e.target.value,
+                              }))
+                            }
+                          />
+                        </div>
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setEditingProfile(false)}
+                        >
+                          Cancel
+                        </Button>
+                        <Button type="submit" size="sm" disabled={isSavingProfile}>
+                          {isSavingProfile ? 'Saving...' : 'Save Changes'}
+                        </Button>
+                      </div>
+                    </form>
+                  </Card>
+                )}
+              </div>
+
+              {/* Student Documents & Verification (NEW-002) */}
+              <div className="space-y-3">
+                <SectionHeader
+                  title="Student Documents & Verification"
+                  description="Upload required documents and track staff verification status."
+                />
+                {docsData && (
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                    <Card className="p-3">
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">
+                        Required
+                      </div>
+                      <div className="text-lg font-extrabold">
+                        {docsData.completion.total_required}
+                      </div>
+                    </Card>
+                    <Card className="p-3">
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">
+                        Uploaded
+                      </div>
+                      <div className="text-lg font-extrabold text-indigo-600">
+                        {docsData.completion.uploaded_required}
+                      </div>
+                    </Card>
+                    <Card className="p-3">
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">
+                        Verified
+                      </div>
+                      <div className="text-lg font-extrabold text-emerald-600">
+                        {docsData.completion.verified_required}
+                      </div>
+                    </Card>
+                    <Card className="p-3">
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">
+                        Rejected
+                      </div>
+                      <div className="text-lg font-extrabold text-red-600">
+                        {docsData.completion.rejected_required}
+                      </div>
+                    </Card>
+                    <Card className="p-3">
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">
+                        Outstanding
+                      </div>
+                      <div className="text-lg font-extrabold text-amber-600">
+                        {docsData.completion.outstanding_required}
+                      </div>
+                    </Card>
+                  </div>
+                )}
+
+                <Card className="rounded-2xl border-border bg-card overflow-hidden">
+                  {isDocsLoading ? (
+                    <div className="p-6 text-xs text-muted-foreground">
+                      Loading student documents...
+                    </div>
+                  ) : !docsData || docsData.documents.length === 0 ? (
+                    <div className="p-6 text-xs text-muted-foreground">
+                      No document requirements configured for your institution yet.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-border/60">
+                      {docsData.documents.map((doc) => (
+                        <div
+                          key={doc.document_type_id}
+                          className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <FileCheck2 className="w-4 h-4 text-primary" />
+                              <span className="font-bold text-sm">{doc.document_name}</span>
+                              <Badge
+                                variant={doc.is_mandatory ? 'default' : 'outline'}
+                                className="text-[10px]"
+                              >
+                                {doc.is_mandatory ? 'Mandatory' : 'Optional'}
+                              </Badge>
+                              <Badge
+                                variant="outline"
+                                className={`text-[10px] ${
+                                  doc.verify_status === 'verified'
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : doc.verify_status === 'rejected'
+                                      ? 'bg-red-50 text-red-700 border-red-200'
+                                      : doc.verify_status === 'pending'
+                                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                        : 'bg-muted text-muted-foreground'
+                                }`}
+                              >
+                                {doc.status_label}
+                              </Badge>
+                            </div>
+                            {doc.description && (
+                              <p className="text-xs text-muted-foreground">{doc.description}</p>
+                            )}
+                            {doc.original_file_name && (
+                              <div className="text-xs text-muted-foreground">
+                                File: <span className="font-medium">{doc.original_file_name}</span>
+                                {doc.uploaded_at
+                                  ? ` · Uploaded ${new Date(doc.uploaded_at).toLocaleDateString()}`
+                                  : ''}
+                              </div>
+                            )}
+                            {doc.verify_status === 'rejected' && doc.verification_remarks && (
+                              <div className="text-xs text-red-600 font-medium">
+                                Rejection reason: {doc.verification_remarks}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {doc.document_id && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleViewDoc(doc.document_id!)}
+                              >
+                                <Eye className="w-3.5 h-3.5 mr-1" />
+                                View
+                              </Button>
+                            )}
+                            {doc.verify_status !== 'verified' && (
+                              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold cursor-pointer hover:opacity-90">
+                                <Upload className="w-3.5 h-3.5" />
+                                {uploadingTypeId === doc.document_type_id && isUploadingDoc
+                                  ? 'Uploading...'
+                                  : doc.document_id
+                                    ? 'Replace'
+                                    : 'Upload'}
+                                <input
+                                  type="file"
+                                  accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                  className="hidden"
+                                  disabled={isUploadingDoc}
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    if (f) handleUploadDoc(doc.document_type_id, f);
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </Card>
+              </div>
             </div>
           ) : null}
         </>

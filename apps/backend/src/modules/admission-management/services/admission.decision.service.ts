@@ -52,6 +52,15 @@ export class AdmissionDecisionService {
       // Note: lead_stage enum does not have a 'withdrawn' stage, so leads.stage remains unchanged.
     }
 
+    if (dto.decision_status === admission_decision_status.approved && dto.fee_structure_id) {
+      const { StudentOnboardingWorkflowService } =
+        await import('./student-onboarding-workflow.service');
+      await StudentOnboardingWorkflowService.validatePublishedFeeStructureForApplication(
+        app,
+        dto.fee_structure_id,
+      );
+    }
+
     // Atomic transaction for decision + application status + lead stage sync
     const decision = await prisma.$transaction(async (tx) => {
       const dec = await AdmissionDecisionRepository.upsert(applicationId, createdBy, dto, tx);
@@ -105,6 +114,65 @@ export class AdmissionDecisionService {
         performedBy: createdBy,
         timestamp: new Date().toISOString(),
       });
+
+      // Apply scholarship/concession assessment & generate Offer Letter using selected Finance Fee Structure
+      try {
+        const { AdmissionOnboardingWorkflowService } =
+          await import('./admission-onboarding-workflow.service');
+        if (dto.scholarship_percentage !== undefined || dto.concession_value !== undefined) {
+          await AdmissionOnboardingWorkflowService.assessScholarship(
+            applicationId,
+            createdBy,
+            {
+              scholarship_name: 'Admission Merit Scholarship',
+              scholarship_type: 'merit',
+              scholarship_mode: 'percentage',
+              scholarship_value: dto.scholarship_percentage ?? 0,
+              scholarship_status: dto.scholarship_status || 'approved',
+              concession_name: 'Admission Concession',
+              concession_mode: dto.concession_mode || 'fixed_amount',
+              concession_value: dto.concession_value ?? 0,
+              concession_status: dto.concession_status || 'recommended',
+            },
+            app.org_id,
+          );
+        }
+        await AdmissionOnboardingWorkflowService.generateOfferAndMockPayment(
+          applicationId,
+          createdBy,
+          {
+            offer_expiry_date: dto.offer_expiry_date || undefined,
+            expiry_days: 14,
+            force_reissue: Boolean(dto.fee_structure_id),
+            fee_structure_id: dto.fee_structure_id || undefined,
+            installment_plan_id: dto.installment_plan_id || undefined,
+          },
+          app.org_id,
+        );
+        await AdmissionOnboardingWorkflowService.sendOfferToParent(
+          applicationId,
+          createdBy,
+          app.org_id,
+        );
+        if (dto.fee_structure_id) {
+          const { StudentOnboardingWorkflowService } =
+            await import('./student-onboarding-workflow.service');
+          await StudentOnboardingWorkflowService.assignFeeStructureByAdmin(
+            applicationId,
+            createdBy,
+            {
+              fee_structure_id: dto.fee_structure_id,
+              installment_plan_id: dto.installment_plan_id || undefined,
+            },
+            app.org_id,
+          );
+        }
+      } catch (offerErr: any) {
+        logger.warn('Auto offer/mock-payment generation skipped after approval', {
+          applicationId,
+          reason: offerErr?.message,
+        });
+      }
     } else if (dto.decision_status === admission_decision_status.rejected) {
       await AdmissionEvents.publish(ApplicationEventType.REJECTED, {
         applicationId,

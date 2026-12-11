@@ -56,6 +56,21 @@ export const errorResponseInterceptor = async (error: any) => {
     }
   }
 
+  // Handle Request Timeouts cleanly with recoverable messaging
+  const isTimeout =
+    error?.code === 'ECONNABORTED' ||
+    (typeof error?.message === 'string' && error.message.toLowerCase().includes('timeout'));
+  if (isTimeout) {
+    error.isTimeout = true;
+    error.friendlyMessage =
+      'The request took too long to respond. Please refresh or retry to check the latest status.';
+    const now = Date.now();
+    if (!originalRequest?.silent && now - lastServerErrorToastAt > ERROR_TOAST_COOLDOWN_MS) {
+      lastServerErrorToastAt = now;
+      notify.error(error.friendlyMessage);
+    }
+  }
+
   return Promise.reject(error);
 };
 export default errorResponseInterceptor;

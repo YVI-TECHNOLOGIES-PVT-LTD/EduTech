@@ -8,6 +8,7 @@ import { AdmissionAssessmentController } from '../controllers/admission-assessme
 import { AdmissionDecisionController } from '../controllers/admission-decision.controller';
 import { AdmissionPaymentController } from '../controllers/admission-payment.controller';
 import { AdmissionAnalyticsController } from '../controllers/admission-analytics.controller';
+import { AdmissionOnboardingWorkflowController } from '../controllers/admission-onboarding-workflow.controller';
 import { StaffController } from '../../staff-management/controllers/staff.controller';
 import { AdmissionPolicy } from '../policies/admission.policy';
 
@@ -186,4 +187,97 @@ admissionRouter.get(
   '/:id/receipt',
   checkPermission(AdmissionPolicy.canView()),
   AdmissionPaymentController.getReceipt,
+);
+
+// End-to-End Admission -> Scholarship -> Q1 Fee -> Offer -> Mock Payment -> Registration Gate
+admissionRouter.get(
+  '/:id/workflow',
+  checkPermission(AdmissionPolicy.canView()),
+  AdmissionOnboardingWorkflowController.getWorkflow,
+);
+admissionRouter.get(
+  '/:id/q1-fee',
+  checkPermission(AdmissionPolicy.canView()),
+  AdmissionOnboardingWorkflowController.getFirstQuarterFee,
+);
+admissionRouter.post(
+  '/:id/scholarship-assessment',
+  checkPermission(AdmissionPolicy.canManageDecisions()),
+  checkIdempotency,
+  AdmissionOnboardingWorkflowController.assessScholarship,
+);
+admissionRouter.post(
+  '/:id/offer/generate',
+  checkPermission(AdmissionPolicy.canManageDecisions()),
+  checkIdempotency,
+  AdmissionOnboardingWorkflowController.generateOffer,
+);
+admissionRouter.post(
+  '/:id/offer/send',
+  checkPermission(AdmissionPolicy.canManageDecisions()),
+  checkIdempotency,
+  AdmissionOnboardingWorkflowController.sendOffer,
+);
+admissionRouter.post(
+  '/:id/offer/respond',
+  checkPermission(AdmissionPolicy.canUpdate()),
+  checkIdempotency,
+  AdmissionOnboardingWorkflowController.respondToOffer,
+);
+admissionRouter.post(
+  '/:id/mock-payment/simulate',
+  checkPermission(AdmissionPolicy.canUpdate()),
+  checkIdempotency,
+  AdmissionOnboardingWorkflowController.simulateMockPayment,
+);
+admissionRouter.post(
+  '/:id/q1-cash-request',
+  checkPermission(AdmissionPolicy.canUpdate()),
+  checkIdempotency,
+  AdmissionOnboardingWorkflowController.requestQ1CashPayment,
+);
+admissionRouter.post(
+  '/:id/q1-cash-payment',
+  checkPermission(AdmissionPolicy.canManageDecisions()),
+  checkIdempotency,
+  AdmissionOnboardingWorkflowController.recordQ1CashPayment,
+);
+admissionRouter.post(
+  '/:id/register-student',
+  checkPermission(AdmissionPolicy.canManageDecisions()),
+  checkIdempotency,
+  AdmissionOnboardingWorkflowController.registerStudent,
+);
+admissionRouter.get(
+  '/:id/onboarding',
+  checkPermission(AdmissionPolicy.canView()),
+  AdmissionOnboardingWorkflowController.getOnboarding,
+);
+admissionRouter.put(
+  '/:id/onboarding/draft',
+  checkPermission(AdmissionPolicy.canUpdate()),
+  AdmissionOnboardingWorkflowController.saveOnboardingDraft,
+);
+admissionRouter.post(
+  '/:id/onboarding/submit',
+  checkPermission(AdmissionPolicy.canUpdate()),
+  checkIdempotency,
+  AdmissionOnboardingWorkflowController.submitOnboarding,
+);
+admissionRouter.get(
+  '/:id/fee-structures',
+  checkPermission(AdmissionPolicy.canManageDecisions()),
+  AdmissionOnboardingWorkflowController.getFeeStructures,
+);
+admissionRouter.post(
+  '/:id/assign-fee-structure',
+  checkPermission(AdmissionPolicy.canManageDecisions()),
+  checkIdempotency,
+  AdmissionOnboardingWorkflowController.assignFeeStructure,
+);
+admissionRouter.post(
+  '/:id/confirm-enrolment',
+  checkPermission(AdmissionPolicy.canManageDecisions()),
+  checkIdempotency,
+  AdmissionOnboardingWorkflowController.confirmEnrolment,
 );

@@ -352,14 +352,10 @@ export class StudentService {
       );
     }
 
-    // GATING RULE 2: Admission Fee Payment must be 'paid' or 'waived'
-    const feePayment = app.admission_fee_payments;
-    if (
-      !feePayment ||
-      (feePayment.payment_status !== 'paid' && feePayment.payment_status !== 'waived')
-    ) {
-      throw new StudentValidationError('Admission fee payment is required before enrollment.');
-    }
+    // GATING RULE 2: First-Quarter Mock Payment & Offer Acceptance Gate (Mandatory Backend Gate)
+    const { AdmissionOnboardingWorkflowService } =
+      await import('../../admission-management/services/admission-onboarding-workflow.service');
+    await AdmissionOnboardingWorkflowService.assertRegistrationGateSatisfied(applicationId);
 
     // GATING RULE 3: Resolve Academic Year Grade
     const aygId = app.leads?.academic_year_grade_id;
@@ -592,6 +588,23 @@ export class StudentService {
 
       return { student, enrollment, parent };
     });
+
+    // Activate Parent Onboarding state cleanly after verified student registration
+    try {
+      await AdmissionOnboardingWorkflowService.recordOnboardingActivated({
+        applicationId,
+        actorId: authorUuid || null,
+        studentId: result.student.student_id,
+        admissionNo: result.student.admission_no,
+        parentId: result.parent?.parent_id || null,
+        enrollmentId: result.enrollment?.enrollment_id || null,
+      });
+    } catch (onboardingErr: any) {
+      logger.warn('Non-fatal error recording parent onboarding activation', {
+        applicationId,
+        error: onboardingErr?.message,
+      });
+    }
 
     // ADMISSION STUDENT PHOTOGRAPH COPYING (Post-Student Creation)
     const targetUserId = result.student?.user_id || null;

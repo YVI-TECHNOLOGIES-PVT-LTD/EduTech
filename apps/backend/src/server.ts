@@ -52,6 +52,9 @@ const server = app.listen(Number(PORT), '0.0.0.0', () => {
   schedulerService.start();
 });
 
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
+
 // Graceful Shutdown System
 const gracefulShutdown = (signal: string) => {
   logger.info(`[Shutdown] Received ${signal}. Initiating graceful shutdown...`);

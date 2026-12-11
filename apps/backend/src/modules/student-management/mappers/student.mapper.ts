@@ -49,6 +49,7 @@ export class StudentMapper {
       student_name: studentFullName || record.first_name,
       dob: record.dob ? new Date(record.dob).toISOString() : null,
       gender: record.gender || null,
+      nationality: record.nationality || null,
       admission_date: record.admission_date ? new Date(record.admission_date).toISOString() : null,
       status: record.status,
       created_at: record.created_at

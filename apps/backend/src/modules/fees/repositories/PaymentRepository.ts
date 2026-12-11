@@ -862,17 +862,36 @@ export class PaymentRepository {
     const rows: any = await db.$queryRaw`
       SELECT pt.payment_transaction_id, pt.payment_order_id, pt.payment_method, pt.status as transaction_status,
              pt.amount::float8 as transaction_amount, pt.currency_code, pt.transaction_date, pt.created_at as transaction_created_at,
-             pt.gateway_name, pt.gateway_transaction_id,
+             pt.gateway_name, pt.gateway_order_id, pt.gateway_transaction_id,
              po.order_reference,
              s.student_id, s.admission_no, s.first_name, s.last_name,
+             aa.application_number,
+             org.org_name, org.logo_url as org_logo_url,
+             p_info.parent_name, p_info.parent_email, p_info.parent_phone,
+             fs.name as fee_structure_name,
              sc.description as obligation_description,
              ipt.term_name,
-             ay.academic_year_name, g.grade_name
+             ay.academic_year_name, g.grade_name,
+             COALESCE(scd.amount_due::float8, pt.amount::float8) as original_payable_amount
       FROM payment_transactions pt
       JOIN payment_orders po ON po.payment_order_id = pt.payment_order_id
       JOIN students s ON s.student_id = po.student_id
+      JOIN organizations org ON org.org_id = s.org_id
+      LEFT JOIN admissions_applications aa ON aa.application_id = s.application_id
+      LEFT JOIN LATERAL (
+        SELECT CONCAT_WS(' ', p.first_name, p.last_name) as parent_name,
+               p.email as parent_email,
+               p.phone as parent_phone
+        FROM student_parents sp
+        JOIN parents p ON p.parent_id = sp.parent_id
+        WHERE sp.student_id = s.student_id
+        ORDER BY sp.is_primary_contact DESC, sp.created_at ASC
+        LIMIT 1
+      ) p_info ON true
       LEFT JOIN student_charge_dues scd ON scd.student_charge_due_id = po.student_charge_due_id
       LEFT JOIN student_charges sc ON sc.student_charge_id = scd.student_charge_id
+      LEFT JOIN student_fee_assignments sfa ON sfa.student_fee_assignment_id = sc.student_fee_assignment_id
+      LEFT JOIN fee_structures fs ON fs.fee_structure_id = sfa.fee_structure_id
       LEFT JOIN installment_plan_terms ipt ON ipt.installment_term_id = scd.installment_term_id
       LEFT JOIN LATERAL (
         SELECT se.academic_year_grade_id
@@ -892,6 +911,9 @@ export class PaymentRepository {
     `;
     if (!rows.length) return null;
     const r = rows[0];
+    const isProvisionalAdmissionNo =
+      typeof r.admission_no === 'string' && r.admission_no.startsWith('PROV-');
+    const displayAdmissionNo = isProvisionalAdmissionNo ? null : r.admission_no;
     const receiptNo = `RCPT-${new Date(r.transaction_created_at).getFullYear()}-${(r.order_reference || '').split('-')[1] || r.payment_transaction_id.slice(0, 6)}`;
     const studentFullName = `${r.first_name} ${r.last_name || ''}`.trim();
     const mode =
@@ -923,15 +945,25 @@ export class PaymentRepository {
       student: {
         first_name: r.first_name,
         last_name: r.last_name,
-        admission_no: r.admission_no,
+        admission_no: displayAdmissionNo,
       },
-      admission_no: r.admission_no,
+      org_name: r.org_name || 'EduLyfe School',
+      org_logo_url: r.org_logo_url || null,
+      application_number: r.application_number || null,
+      parent_name: r.parent_name || null,
+      parent_email: r.parent_email || null,
+      parent_phone: r.parent_phone || null,
+      fee_structure_name: r.fee_structure_name || null,
+      admission_no: displayAdmissionNo,
       grade_name: r.grade_name || 'N/A',
       academic_year_name: r.academic_year_name || 'N/A',
       payment_transaction_id: r.payment_transaction_id,
       payment_order_id: r.payment_order_id,
       order_reference: r.order_reference,
+      gateway_order_id: r.gateway_order_id || null,
+      gateway_payment_id: r.gateway_transaction_id || null,
       amount: r.transaction_amount,
+      original_payable_amount: r.original_payable_amount ?? r.transaction_amount,
       currency: r.currency_code,
       payment_method: r.payment_method,
       transaction_reference: r.gateway_transaction_id,

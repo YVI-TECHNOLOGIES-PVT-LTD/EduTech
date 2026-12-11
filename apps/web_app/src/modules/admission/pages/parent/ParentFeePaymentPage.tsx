@@ -32,6 +32,14 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
+import { admissionApi } from '../../admission.api';
+import { ParentOnboardingFormCard } from '../../components/ParentOnboardingFormCard';
+import { RazorpayCheckout } from '@/components/RazorpayCheckout';
+import { toast } from 'sonner';
+import { useDispatch } from 'react-redux';
+import { apiSlice } from '@/app/store/apiSlice';
+import { apiClient } from '@/lib/api-client';
+import { useReactToPrint } from 'react-to-print';
 
 export function ParentFeePaymentPage() {
   const navigate = useNavigate();
@@ -56,6 +64,7 @@ export function ParentFeePaymentPage() {
     refetch: refetchFee,
   } = useGetApplicationFeeQuery(activeApplicationId, {
     skip: !activeApplicationId,
+    refetchOnMountOrArgChange: true,
   });
 
   const {
@@ -65,6 +74,7 @@ export function ParentFeePaymentPage() {
     refetch: refetchReceipt,
   } = useGetApplicationReceiptQuery(activeApplicationId, {
     skip: !activeApplicationId,
+    refetchOnMountOrArgChange: true,
   });
 
   const [recordPayment, { isLoading: isPaying }] = useRecordApplicationPaymentMutation();
@@ -75,6 +85,164 @@ export function ParentFeePaymentPage() {
     'upi',
   );
   const [payError, setPayError] = useState<string | null>(null);
+  const [workflowState, setWorkflowState] = useState<any>(null);
+  const [workflowLoading, setWorkflowLoading] = useState(false);
+  const [workflowError, setWorkflowError] = useState<string | null>(null);
+  const [q1Loading, setQ1Loading] = useState(false);
+  const [q1Error, setQ1Error] = useState<string | null>(null);
+  const [mockMethod, setMockMethod] = useState('mock_upi');
+  const [q1Receipt, setQ1Receipt] = useState<any | null>(null);
+  const [showQ1ReceiptModal, setShowQ1ReceiptModal] = useState(false);
+  const [loadingQ1Receipt, setLoadingQ1Receipt] = useState(false);
+  const q1ReceiptPrintRef = React.useRef<HTMLDivElement>(null);
+  const dispatch = useDispatch();
+
+  const handlePrintQ1Receipt = useReactToPrint({
+    contentRef: q1ReceiptPrintRef,
+    documentTitle: `Receipt_${q1Receipt?.receipt_number || appNumber || 'FirstTerm'}`,
+  });
+
+  const handleViewQ1Receipt = React.useCallback(
+    async (transactionId?: string, autoPrint = false) => {
+      const targetTxId =
+        transactionId || workflowState?.finance_payment?.latest_transaction?.payment_transaction_id;
+      if (!targetTxId) {
+        toast.info('Receipt is available for verified Razorpay transactions.');
+        return;
+      }
+      setLoadingQ1Receipt(true);
+      try {
+        const res = await apiClient.get(`/fees/my/receipts/${targetTxId}`);
+        const data = res?.data?.data || res?.data;
+        if (data) {
+          setQ1Receipt(data);
+          setShowQ1ReceiptModal(true);
+          if (autoPrint) {
+            setTimeout(() => handlePrintQ1Receipt(), 250);
+          }
+        }
+      } catch (err: any) {
+        toast.error(err?.response?.data?.message || 'Unable to load official Finance receipt.');
+      } finally {
+        setLoadingQ1Receipt(false);
+      }
+    },
+    [
+      workflowState?.finance_payment?.latest_transaction?.payment_transaction_id,
+      handlePrintQ1Receipt,
+    ],
+  );
+
+  const loadWorkflow = React.useCallback(async () => {
+    if (!activeApplicationId) return;
+    setWorkflowLoading(true);
+    setWorkflowError(null);
+    try {
+      const res: any = await admissionApi.getOnboardingWorkflow(activeApplicationId);
+      setWorkflowState(res?.data || res);
+    } catch (err: any) {
+      setWorkflowError(
+        err?.response?.data?.error || err?.message || 'Unable to load First-Term Tuition workflow',
+      );
+    } finally {
+      setWorkflowLoading(false);
+    }
+  }, [activeApplicationId]);
+
+  React.useEffect(() => {
+    loadWorkflow();
+  }, [loadWorkflow]);
+
+  const handleAcceptQ1Offer = async () => {
+    if (!activeApplicationId) return;
+    setQ1Loading(true);
+    setQ1Error(null);
+    try {
+      await admissionApi.respondToOffer(activeApplicationId, {
+        response: 'accepted',
+        remarks: 'Accepted from Fee Payment page',
+      });
+      toast.success(
+        'Offer accepted & provisional enrollment ready! Complete Razorpay payment below.',
+      );
+      await loadWorkflow();
+      refetchApps();
+      refetchFee();
+      refetchReceipt();
+    } catch (err: any) {
+      const msg = err?.response?.data?.error || err?.message || 'Failed to accept offer';
+      setQ1Error(msg);
+      toast.error(msg);
+    } finally {
+      setQ1Loading(false);
+    }
+  };
+
+  const handleRequestQ1Cash = async () => {
+    if (!activeApplicationId) return;
+    setQ1Loading(true);
+    setQ1Error(null);
+    try {
+      const res: any = await admissionApi.requestQ1CashPayment(activeApplicationId, {
+        remarks: 'Parent requested cash payment at School Finance Desk',
+      });
+      const data = res?.data || res;
+      if (data?.cash_payment_request) {
+        setWorkflowState((prev: any) =>
+          prev ? { ...prev, cash_payment_request: data.cash_payment_request } : prev,
+        );
+      }
+      toast.success(
+        `Cash payment request created (${data?.cash_payment_request?.request_reference || 'Pending'}). Visit the School Finance Desk to settle.`,
+      );
+      await loadWorkflow();
+    } catch (err: any) {
+      const msg =
+        err?.response?.data?.error || err?.message || 'Failed to create cash payment request';
+      setQ1Error(msg);
+      toast.error(msg);
+    } finally {
+      setQ1Loading(false);
+    }
+  };
+
+  const handleSimulateQ1Payment = async (outcome: 'successful' | 'failed' | 'cancelled') => {
+    if (!activeApplicationId) return;
+    setQ1Loading(true);
+    try {
+      const res: any = await admissionApi.simulateMockPayment(activeApplicationId, {
+        outcome,
+        mock_payment_reference: workflowState?.mock_payment?.mock_payment_reference,
+        payment_method: mockMethod,
+      });
+      const data = res?.data || res;
+      if (data?.verified) {
+        dispatch(
+          apiSlice.util.invalidateTags([
+            'ParentPortal',
+            'Application',
+            'Student',
+            'Parent',
+            'Enrollment',
+          ]),
+        );
+        toast.success(
+          data?.student?.admission_no
+            ? `Payment verified! Student registered (${data.student.admission_no}) & Parent Onboarding Activated.`
+            : 'DEMO / MOCK PAYMENT verified by backend! Student registration unlocked.',
+        );
+      } else if (outcome === 'failed') {
+        toast.error('Mock payment failed. Student remains unregistered.');
+      } else {
+        toast.warning('Mock payment cancelled.');
+      }
+      await Promise.all([loadWorkflow(), refetchApps(), refetchFee(), refetchReceipt()]);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || err?.message || 'Mock payment simulation failed');
+    } finally {
+      setQ1Loading(false);
+    }
+  };
 
   // Reset modal and error state whenever active application changes or resets
   React.useEffect(() => {
@@ -90,6 +258,122 @@ export function ParentFeePaymentPage() {
           <div className="w-8 h-8 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-xs font-bold text-muted-foreground">Loading fee statement...</p>
         </div>
+        {/* Official Finance Q1 Tuition Receipt Modal */}
+        {showQ1ReceiptModal && q1Receipt && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+            <div className="bg-card border border-border rounded-3xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
+              <div ref={q1ReceiptPrintRef} className="space-y-4 p-2">
+                <div className="flex items-start justify-between border-b border-border pb-4">
+                  <div>
+                    <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600">
+                      {q1Receipt.org_name || 'EduLyfe School'} • Official Tuition Receipt
+                    </span>
+                    <h3 className="text-lg font-black text-foreground mt-0.5">
+                      {q1Receipt.receipt_number || q1Receipt.receipt_no}
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      Issued:{' '}
+                      {q1Receipt.receipt_date
+                        ? new Date(q1Receipt.receipt_date).toLocaleString('en-IN')
+                        : 'Verified'}
+                    </p>
+                  </div>
+                  <Badge className="bg-emerald-600 text-white text-[10px]">
+                    {q1Receipt.status || 'GENERATED'}
+                  </Badge>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 text-xs bg-muted/40 p-4 rounded-2xl border border-border">
+                  <div>
+                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                      Student
+                    </span>
+                    <span className="font-bold text-foreground">{q1Receipt.student_name}</span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                      Application / Admission No
+                    </span>
+                    <span className="font-mono font-bold text-foreground">
+                      {q1Receipt.admission_no || q1Receipt.application_number || appNumber}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                      Grade &amp; Academic Year
+                    </span>
+                    <span className="font-semibold text-foreground">
+                      {q1Receipt.grade_name} • {q1Receipt.academic_year_name}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                      Fee Structure / Term
+                    </span>
+                    <span className="font-semibold text-foreground">
+                      {q1Receipt.fee_structure_name || q1Receipt.obligation_description} (
+                      {q1Receipt.installment_term || 'Term 1'})
+                    </span>
+                  </div>
+                  {q1Receipt.parent_name && (
+                    <div className="col-span-2">
+                      <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                        Parent / Payer
+                      </span>
+                      <span className="font-semibold text-foreground">
+                        {q1Receipt.parent_name}
+                        {q1Receipt.parent_email ? ` (${q1Receipt.parent_email})` : ''}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="border-t border-b border-dashed border-border py-3 space-y-1.5 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Amount Paid</span>
+                    <span className="font-black text-base text-emerald-700">
+                      ₹
+                      {Number(q1Receipt.amount || 0).toLocaleString('en-IN', {
+                        minimumFractionDigits: 2,
+                      })}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[11px] text-muted-foreground">
+                    <span>Payment Method</span>
+                    <span className="uppercase font-semibold">
+                      {q1Receipt.payment_method || 'Razorpay'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[11px] text-muted-foreground">
+                    <span>Gateway Payment Ref</span>
+                    <span className="font-mono">
+                      {q1Receipt.gateway_payment_id || q1Receipt.transaction_reference || 'N/A'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowQ1ReceiptModal(false)}
+                  className="text-xs font-bold"
+                >
+                  Close
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => handlePrintQ1Receipt()}
+                  className="text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Download / Print PDF
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </PageContainer>
     );
   }
@@ -117,6 +401,122 @@ export function ParentFeePaymentPage() {
             Retry
           </Button>
         </div>
+        {/* Official Finance Q1 Tuition Receipt Modal */}
+        {showQ1ReceiptModal && q1Receipt && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+            <div className="bg-card border border-border rounded-3xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
+              <div ref={q1ReceiptPrintRef} className="space-y-4 p-2">
+                <div className="flex items-start justify-between border-b border-border pb-4">
+                  <div>
+                    <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600">
+                      {q1Receipt.org_name || 'EduLyfe School'} • Official Tuition Receipt
+                    </span>
+                    <h3 className="text-lg font-black text-foreground mt-0.5">
+                      {q1Receipt.receipt_number || q1Receipt.receipt_no}
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      Issued:{' '}
+                      {q1Receipt.receipt_date
+                        ? new Date(q1Receipt.receipt_date).toLocaleString('en-IN')
+                        : 'Verified'}
+                    </p>
+                  </div>
+                  <Badge className="bg-emerald-600 text-white text-[10px]">
+                    {q1Receipt.status || 'GENERATED'}
+                  </Badge>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 text-xs bg-muted/40 p-4 rounded-2xl border border-border">
+                  <div>
+                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                      Student
+                    </span>
+                    <span className="font-bold text-foreground">{q1Receipt.student_name}</span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                      Application / Admission No
+                    </span>
+                    <span className="font-mono font-bold text-foreground">
+                      {q1Receipt.admission_no || q1Receipt.application_number || appNumber}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                      Grade &amp; Academic Year
+                    </span>
+                    <span className="font-semibold text-foreground">
+                      {q1Receipt.grade_name} • {q1Receipt.academic_year_name}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                      Fee Structure / Term
+                    </span>
+                    <span className="font-semibold text-foreground">
+                      {q1Receipt.fee_structure_name || q1Receipt.obligation_description} (
+                      {q1Receipt.installment_term || 'Term 1'})
+                    </span>
+                  </div>
+                  {q1Receipt.parent_name && (
+                    <div className="col-span-2">
+                      <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                        Parent / Payer
+                      </span>
+                      <span className="font-semibold text-foreground">
+                        {q1Receipt.parent_name}
+                        {q1Receipt.parent_email ? ` (${q1Receipt.parent_email})` : ''}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="border-t border-b border-dashed border-border py-3 space-y-1.5 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Amount Paid</span>
+                    <span className="font-black text-base text-emerald-700">
+                      ₹
+                      {Number(q1Receipt.amount || 0).toLocaleString('en-IN', {
+                        minimumFractionDigits: 2,
+                      })}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[11px] text-muted-foreground">
+                    <span>Payment Method</span>
+                    <span className="uppercase font-semibold">
+                      {q1Receipt.payment_method || 'Razorpay'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[11px] text-muted-foreground">
+                    <span>Gateway Payment Ref</span>
+                    <span className="font-mono">
+                      {q1Receipt.gateway_payment_id || q1Receipt.transaction_reference || 'N/A'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowQ1ReceiptModal(false)}
+                  className="text-xs font-bold"
+                >
+                  Close
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => handlePrintQ1Receipt()}
+                  className="text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Download / Print PDF
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </PageContainer>
     );
   }
@@ -149,6 +549,122 @@ export function ParentFeePaymentPage() {
             </Button>
           }
         />
+        {/* Official Finance Q1 Tuition Receipt Modal */}
+        {showQ1ReceiptModal && q1Receipt && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+            <div className="bg-card border border-border rounded-3xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
+              <div ref={q1ReceiptPrintRef} className="space-y-4 p-2">
+                <div className="flex items-start justify-between border-b border-border pb-4">
+                  <div>
+                    <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600">
+                      {q1Receipt.org_name || 'EduLyfe School'} • Official Tuition Receipt
+                    </span>
+                    <h3 className="text-lg font-black text-foreground mt-0.5">
+                      {q1Receipt.receipt_number || q1Receipt.receipt_no}
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      Issued:{' '}
+                      {q1Receipt.receipt_date
+                        ? new Date(q1Receipt.receipt_date).toLocaleString('en-IN')
+                        : 'Verified'}
+                    </p>
+                  </div>
+                  <Badge className="bg-emerald-600 text-white text-[10px]">
+                    {q1Receipt.status || 'GENERATED'}
+                  </Badge>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 text-xs bg-muted/40 p-4 rounded-2xl border border-border">
+                  <div>
+                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                      Student
+                    </span>
+                    <span className="font-bold text-foreground">{q1Receipt.student_name}</span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                      Application / Admission No
+                    </span>
+                    <span className="font-mono font-bold text-foreground">
+                      {q1Receipt.admission_no || q1Receipt.application_number || appNumber}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                      Grade &amp; Academic Year
+                    </span>
+                    <span className="font-semibold text-foreground">
+                      {q1Receipt.grade_name} • {q1Receipt.academic_year_name}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                      Fee Structure / Term
+                    </span>
+                    <span className="font-semibold text-foreground">
+                      {q1Receipt.fee_structure_name || q1Receipt.obligation_description} (
+                      {q1Receipt.installment_term || 'Term 1'})
+                    </span>
+                  </div>
+                  {q1Receipt.parent_name && (
+                    <div className="col-span-2">
+                      <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                        Parent / Payer
+                      </span>
+                      <span className="font-semibold text-foreground">
+                        {q1Receipt.parent_name}
+                        {q1Receipt.parent_email ? ` (${q1Receipt.parent_email})` : ''}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="border-t border-b border-dashed border-border py-3 space-y-1.5 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Amount Paid</span>
+                    <span className="font-black text-base text-emerald-700">
+                      ₹
+                      {Number(q1Receipt.amount || 0).toLocaleString('en-IN', {
+                        minimumFractionDigits: 2,
+                      })}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[11px] text-muted-foreground">
+                    <span>Payment Method</span>
+                    <span className="uppercase font-semibold">
+                      {q1Receipt.payment_method || 'Razorpay'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[11px] text-muted-foreground">
+                    <span>Gateway Payment Ref</span>
+                    <span className="font-mono">
+                      {q1Receipt.gateway_payment_id || q1Receipt.transaction_reference || 'N/A'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowQ1ReceiptModal(false)}
+                  className="text-xs font-bold"
+                >
+                  Close
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => handlePrintQ1Receipt()}
+                  className="text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Download / Print PDF
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </PageContainer>
     );
   }
@@ -169,13 +685,19 @@ export function ParentFeePaymentPage() {
   const isFeeDataLoading = isFeeLoading || (isFeeFetching && !currentFee);
 
   // Authoritative dynamic calculations derived exclusively from identity-guarded current objects
-  const rawPayStatus = (
-    currentFee?.payment_status ||
-    currentFee?.payment?.payment_status ||
-    activeApplication.payment?.payment_status ||
-    activeApplication.admission_fee_payments?.payment_status ||
-    (activeApplication.is_fee_paid ? 'paid' : 'pending')
-  ).toLowerCase();
+  const statusCandidates = [
+    currentReceipt?.payment_status,
+    currentFee?.payment?.payment_status,
+    currentFee?.payment_status,
+    activeApplication.payment?.payment_status,
+    activeApplication.admission_fee_payments?.payment_status,
+    activeApplication.is_fee_paid ? 'paid' : undefined,
+  ]
+    .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+    .map((s) => s.toLowerCase());
+
+  const settledStatus = statusCandidates.find((s) => ['paid', 'settled', 'waived'].includes(s));
+  const rawPayStatus = settledStatus || statusCandidates[0] || 'pending';
 
   const isPaid =
     rawPayStatus === 'paid' ||
@@ -298,6 +820,217 @@ export function ParentFeePaymentPage() {
         appNumber={appNumber}
         gradeApplied={gradeApplied}
       />
+
+      {/* First-Term Tuition Offer & Razorpay Payment Card */}
+      {!workflowState && workflowLoading && (
+        <Card className="p-5 border border-indigo-200 dark:border-indigo-800 bg-indigo-50/40 dark:bg-indigo-950/20 flex items-center gap-2 text-xs text-indigo-700">
+          <RefreshCw className="w-4 h-4 animate-spin" />
+          <span>Loading First-Term Tuition Fee &amp; Offer Settlement...</span>
+        </Card>
+      )}
+      {!workflowState && workflowError && !workflowLoading && (
+        <Card className="p-4 border border-rose-200 bg-rose-50/60 text-xs text-rose-700 flex items-center justify-between gap-2">
+          <span>{workflowError}</span>
+          <Button size="sm" variant="outline" onClick={loadWorkflow} className="text-xs">
+            <RefreshCw className="w-3.5 h-3.5 mr-1" /> Retry
+          </Button>
+        </Card>
+      )}
+      {workflowState?.decision_status === 'approved' && (
+        <Card className="p-5 border border-indigo-200 dark:border-indigo-800 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 font-black text-[10px] uppercase mr-2">
+                ADMISSION FEE PAYMENT
+              </span>
+              <span className="text-sm font-black text-gray-900 dark:text-white">
+                School Cash Payment &amp; Student Onboarding
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {workflowState?.confirmation_status && (
+                <Badge
+                  className={
+                    workflowState.confirmation_status === 'confirmed'
+                      ? 'bg-emerald-600 text-white text-[10px] uppercase'
+                      : 'bg-amber-600 text-white text-[10px] uppercase'
+                  }
+                >
+                  Enrollment: {workflowState.confirmation_status}
+                </Badge>
+              )}
+              <Badge
+                className={
+                  workflowState?.razorpay_payment_verified
+                    ? 'bg-emerald-600 text-white text-[10px] uppercase'
+                    : 'bg-amber-600 text-white text-[10px] uppercase'
+                }
+              >
+                {workflowState?.razorpay_payment_verified
+                  ? 'Cash Payment Approved'
+                  : 'Awaiting Cash Payment Confirmation'}
+              </Badge>
+            </div>
+          </div>
+
+          {workflowState?.fee_config_error && !workflowState?.offer && (
+            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs">
+              <strong>Fee Configuration Pending:</strong> {workflowState.fee_config_error}
+            </div>
+          )}
+
+          {q1Error && (
+            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{q1Error}</span>
+            </div>
+          )}
+
+          <div className="p-3.5 rounded-xl bg-white dark:bg-background border border-indigo-200 space-y-3">
+            {!workflowState?.razorpay_payment_verified ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                  <div className="p-2.5 rounded-lg bg-muted/40 border">
+                    <span className="block text-[10px] text-muted-foreground uppercase font-bold">
+                      Student / Application
+                    </span>
+                    <span className="font-bold text-foreground">
+                      {studentName} ({appNumber})
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-muted/40 border">
+                    <span className="block text-[10px] text-muted-foreground uppercase font-bold">
+                      Amount Payable at Finance Desk
+                    </span>
+                    <span className="font-black text-indigo-700 dark:text-indigo-300">
+                      ₹
+                      {Number(
+                        workflowState?.finance_payment?.remaining_payable_amount ??
+                          workflowState?.fee_breakdown?.final_q1_payable ??
+                          0,
+                      ).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200">
+                    <span className="block text-[10px] text-amber-800 dark:text-amber-300 uppercase font-bold">
+                      Payment Status
+                    </span>
+                    <span className="font-black text-amber-900 dark:text-amber-200">
+                      PENDING — Pay Cash at School Counter
+                    </span>
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 text-xs text-amber-900 dark:text-amber-200">
+                  <strong>Instructions:</strong> Please pay the admission fee in cash at the school
+                  Finance counter and quote application{' '}
+                  <span className="font-mono font-bold">{appNumber}</span>. Once Admin confirms your
+                  cash payment, your official receipt will be generated and Student Onboarding will
+                  unlock automatically.
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs text-emerald-800 dark:text-emerald-300 space-y-0.5">
+                    <div className="font-black flex flex-wrap items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                      <span>
+                        {workflowState?.student_enrolled
+                          ? `Cash Payment Approved & Student Enrolled (Admission No: ${workflowState?.student?.admission_no})`
+                          : 'Cash Payment Approved — Payment Receipt Available'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                      Paid: ₹
+                      {Number(
+                        workflowState?.finance_payment?.total_paid_amount ||
+                          workflowState?.fee_breakdown?.final_q1_payable ||
+                          0,
+                      ).toLocaleString('en-IN')}
+                      {workflowState?.finance_payment?.latest_transaction?.transaction_date && (
+                        <>
+                          {' '}
+                          • Date:{' '}
+                          {new Date(
+                            workflowState.finance_payment.latest_transaction.transaction_date,
+                          ).toLocaleDateString('en-IN')}
+                        </>
+                      )}
+                      {workflowState?.finance_payment?.latest_transaction
+                        ?.gateway_transaction_id && (
+                        <>
+                          {' '}
+                          • Ref:{' '}
+                          <span className="font-mono">
+                            {
+                              workflowState.finance_payment.latest_transaction
+                                .gateway_transaction_id
+                            }
+                          </span>
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  {workflowState?.finance_payment?.latest_transaction?.payment_transaction_id && (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={loadingQ1Receipt}
+                        onClick={() => handleViewQ1Receipt()}
+                        className="text-xs font-bold border-emerald-300 bg-white dark:bg-background"
+                      >
+                        <Receipt className="w-3.5 h-3.5 mr-1" />
+                        View Receipt
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={loadingQ1Receipt}
+                        onClick={() => handleViewQ1Receipt(undefined, true)}
+                        className="text-xs font-bold border-emerald-300 bg-white dark:bg-background"
+                      >
+                        <Download className="w-3.5 h-3.5 mr-1" />
+                        Download PDF
+                      </Button>
+                    </div>
+                  )}
+                </div>
+
+                {!workflowState?.student_enrolled && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-800 dark:text-indigo-200 bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 rounded-lg px-3 py-2">
+                    <span>
+                      <strong>Next Step: Complete Student Onboarding</strong>
+                    </span>
+                    <a
+                      href="#parent-onboarding-section"
+                      className="font-bold text-indigo-700 dark:text-indigo-300 hover:underline inline-flex items-center gap-1"
+                    >
+                      {workflowState?.onboarding_status === 'submitted'
+                        ? 'View Submission Status'
+                        : 'Start Student Onboarding'}
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </Card>
+      )}
+
+      {/* Onboarding Form & Final Enrollment (unlocked ONLY once Razorpay Q1 payment is verified) */}
+      {activeApplicationId && workflowState?.razorpay_payment_verified && (
+        <div id="parent-onboarding-section">
+          <ParentOnboardingFormCard
+            applicationId={activeApplicationId}
+            onEnrollmentCompleted={() => {
+              loadWorkflow();
+              refetchApps();
+            }}
+          />
+        </div>
+      )}
 
       {/* Enrolled Student Bridge Banner */}
       {activeApplication?.status === 'enrolled' && (
@@ -731,6 +1464,122 @@ export function ParentFeePaymentPage() {
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Print / Save PDF</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Official Finance Q1 Tuition Receipt Modal */}
+      {showQ1ReceiptModal && q1Receipt && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-card border border-border rounded-3xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
+            <div ref={q1ReceiptPrintRef} className="space-y-4 p-2">
+              <div className="flex items-start justify-between border-b border-border pb-4">
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600">
+                    {q1Receipt.org_name || 'EduLyfe School'} • Official Tuition Receipt
+                  </span>
+                  <h3 className="text-lg font-black text-foreground mt-0.5">
+                    {q1Receipt.receipt_number || q1Receipt.receipt_no}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    Issued:{' '}
+                    {q1Receipt.receipt_date
+                      ? new Date(q1Receipt.receipt_date).toLocaleString('en-IN')
+                      : 'Verified'}
+                  </p>
+                </div>
+                <Badge className="bg-emerald-600 text-white text-[10px]">
+                  {q1Receipt.status || 'GENERATED'}
+                </Badge>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 text-xs bg-muted/40 p-4 rounded-2xl border border-border">
+                <div>
+                  <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                    Student
+                  </span>
+                  <span className="font-bold text-foreground">{q1Receipt.student_name}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                    Application / Admission No
+                  </span>
+                  <span className="font-mono font-bold text-foreground">
+                    {q1Receipt.admission_no || q1Receipt.application_number || appNumber}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                    Grade &amp; Academic Year
+                  </span>
+                  <span className="font-semibold text-foreground">
+                    {q1Receipt.grade_name} • {q1Receipt.academic_year_name}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                    Fee Structure / Term
+                  </span>
+                  <span className="font-semibold text-foreground">
+                    {q1Receipt.fee_structure_name || q1Receipt.obligation_description} (
+                    {q1Receipt.installment_term || 'Term 1'})
+                  </span>
+                </div>
+                {q1Receipt.parent_name && (
+                  <div className="col-span-2">
+                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">
+                      Parent / Payer
+                    </span>
+                    <span className="font-semibold text-foreground">
+                      {q1Receipt.parent_name}
+                      {q1Receipt.parent_email ? ` (${q1Receipt.parent_email})` : ''}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t border-b border-dashed border-border py-3 space-y-1.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Amount Paid</span>
+                  <span className="font-black text-base text-emerald-700">
+                    ₹
+                    {Number(q1Receipt.amount || 0).toLocaleString('en-IN', {
+                      minimumFractionDigits: 2,
+                    })}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[11px] text-muted-foreground">
+                  <span>Payment Method</span>
+                  <span className="uppercase font-semibold">
+                    {q1Receipt.payment_method || 'Razorpay'}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[11px] text-muted-foreground">
+                  <span>Gateway Payment Ref</span>
+                  <span className="font-mono">
+                    {q1Receipt.gateway_payment_id || q1Receipt.transaction_reference || 'N/A'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowQ1ReceiptModal(false)}
+                className="text-xs font-bold"
+              >
+                Close
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => handlePrintQ1Receipt()}
+                className="text-xs font-bold flex items-center gap-1.5"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Download / Print PDF
               </Button>
             </div>
           </div>

@@ -1226,11 +1226,67 @@ export class StudentLedgerService {
       }
 
       if (!plan) {
-        const err: any = new Error(
-          'No installment plan found for this academic year. Please configure an installment plan first.',
-        );
-        err.statusCode = 400;
-        throw err;
+        // Auto-provision a standard published Quarterly Plan (25% x 4) for this academic year
+        const ayId = enrollment.academic_year_grades.academic_year_id;
+        const baseStart = enrollment.academic_year_grades.academic_years?.start_date
+          ? new Date(enrollment.academic_year_grades.academic_years.start_date)
+          : new Date();
+        const addMonths = (d: Date, months: number) => {
+          const copy = new Date(d);
+          copy.setMonth(copy.getMonth() + months);
+          return copy;
+        };
+        try {
+          plan = await prisma.installment_plans.create({
+            data: {
+              org_id: safeOrgId,
+              academic_year_id: ayId,
+              plan_name: 'Standard Quarterly Plan',
+              description: 'Auto-configured 4-quarter installment schedule (25% per quarter)',
+              status: 'published',
+              created_by: safeUserId,
+              updated_by: safeUserId,
+              installment_plan_terms: {
+                create: [
+                  {
+                    term_number: 1,
+                    term_name: 'Quarter 1 (Q1)',
+                    percentage: 25,
+                    due_date: addMonths(baseStart, 0),
+                  },
+                  {
+                    term_number: 2,
+                    term_name: 'Quarter 2 (Q2)',
+                    percentage: 25,
+                    due_date: addMonths(baseStart, 3),
+                  },
+                  {
+                    term_number: 3,
+                    term_name: 'Quarter 3 (Q3)',
+                    percentage: 25,
+                    due_date: addMonths(baseStart, 6),
+                  },
+                  {
+                    term_number: 4,
+                    term_name: 'Quarter 4 (Q4)',
+                    percentage: 25,
+                    due_date: addMonths(baseStart, 9),
+                  },
+                ],
+              },
+            },
+            include: {
+              installment_plan_terms: { orderBy: { term_number: 'asc' } },
+            },
+          });
+        } catch (createErr: any) {
+          plan = await prisma.installment_plans.findFirst({
+            where: { org_id: safeOrgId, academic_year_id: ayId },
+            include: { installment_plan_terms: { orderBy: { term_number: 'asc' } } },
+            orderBy: { created_at: 'asc' },
+          });
+          if (!plan) throw createErr;
+        }
       }
       installmentPlanId = plan.installment_plan_id;
     } else {
@@ -1319,70 +1375,73 @@ export class StudentLedgerService {
       (a: any, b: any) => a.term_number - b.term_number,
     );
 
-    const transactionResult = await prisma.$transaction(async (tx) => {
-      // 6.1 Create student_fee_assignments
-      const createdAssignment = await tx.student_fee_assignments.create({
-        data: {
-          enrollment_id: enrollment.enrollment_id,
-          fee_structure_id: safeStructureId,
-          installment_plan_id: plan.installment_plan_id,
-          status: 'active',
-          notes: notesRaw || null,
-          created_by: safeUserId,
-          updated_by: safeUserId,
-        },
-        include: {
-          fee_structures: {
-            include: { fee_components: true },
-          },
-          installment_plans: true,
-        },
-      });
-
-      let totalChargesAmount = 0;
-      let totalCreatedDues = 0;
-      const createdChargesSummary = [];
-
-      // 6.2 For each fee component, create student_charges and partition into student_charge_dues
-      for (const comp of feeStructure.fee_components) {
-        const compAmount = this.roundMoney(Number(comp.amount.toString()));
-        totalChargesAmount = this.roundMoney(totalChargesAmount + compAmount);
-
-        const charge = await tx.student_charges.create({
+    const transactionResult = await prisma.$transaction(
+      async (tx) => {
+        // 6.1 Create student_fee_assignments
+        const createdAssignment = await tx.student_fee_assignments.create({
           data: {
-            student_id: safeStudentId,
-            student_fee_assignment_id: createdAssignment.student_fee_assignment_id,
-            fee_component_id: comp.fee_component_id,
-            source_type: 'academic',
-            source_id: comp.fee_component_id,
-            description: `${comp.component_name} (${comp.component_code})`,
-            amount: compAmount,
-            currency_code: 'INR',
-            charge_date: new Date(),
+            enrollment_id: enrollment.enrollment_id,
+            fee_structure_id: safeStructureId,
+            installment_plan_id: plan.installment_plan_id,
             status: 'active',
+            notes: notesRaw || null,
             created_by: safeUserId,
             updated_by: safeUserId,
           },
+          include: {
+            fee_structures: {
+              include: { fee_components: true },
+            },
+            installment_plans: true,
+          },
         });
 
-        // 6.3 Generate student_charge_dues based on installment plan terms
-        if (terms.length > 0) {
-          let allocatedForComp = 0;
+        let totalChargesAmount = 0;
+        let totalCreatedDues = 0;
+        const createdChargesSummary = [];
+        const duesToCreate: any[] = [];
 
-          for (let i = 0; i < terms.length; i++) {
-            const term = terms[i];
-            const isLast = i === terms.length - 1;
-            let dueAmount: number;
+        // 6.2 For each fee component, create student_charges and partition into student_charge_dues
+        for (const comp of feeStructure.fee_components) {
+          const compAmount = this.roundMoney(Number(comp.amount.toString()));
+          totalChargesAmount = this.roundMoney(totalChargesAmount + compAmount);
 
-            if (isLast) {
-              dueAmount = this.roundMoney(compAmount - allocatedForComp);
-            } else {
-              dueAmount = this.roundMoney(compAmount * (Number(term.percentage.toString()) / 100));
-              allocatedForComp = this.roundMoney(allocatedForComp + dueAmount);
-            }
+          const charge = await tx.student_charges.create({
+            data: {
+              student_id: safeStudentId,
+              student_fee_assignment_id: createdAssignment.student_fee_assignment_id,
+              fee_component_id: comp.fee_component_id,
+              source_type: 'academic',
+              source_id: comp.fee_component_id,
+              description: `${comp.component_name} (${comp.component_code})`,
+              amount: compAmount,
+              currency_code: 'INR',
+              charge_date: new Date(),
+              status: 'active',
+              created_by: safeUserId,
+              updated_by: safeUserId,
+            },
+          });
 
-            await tx.student_charge_dues.create({
-              data: {
+          // 6.3 Generate student_charge_dues based on installment plan terms
+          if (terms.length > 0) {
+            let allocatedForComp = 0;
+
+            for (let i = 0; i < terms.length; i++) {
+              const term = terms[i];
+              const isLast = i === terms.length - 1;
+              let dueAmount: number;
+
+              if (isLast) {
+                dueAmount = this.roundMoney(compAmount - allocatedForComp);
+              } else {
+                dueAmount = this.roundMoney(
+                  compAmount * (Number(term.percentage.toString()) / 100),
+                );
+                allocatedForComp = this.roundMoney(allocatedForComp + dueAmount);
+              }
+
+              duesToCreate.push({
                 student_charge_id: charge.student_charge_id,
                 installment_term_id: term.installment_term_id,
                 amount_due: dueAmount,
@@ -1390,44 +1449,53 @@ export class StudentLedgerService {
                 status: 'pending',
                 created_by: safeUserId,
                 updated_by: safeUserId,
-              },
-            });
+              });
 
-            totalCreatedDues++;
-          }
-        } else {
-          // Fallback if no terms: single full due 30 days out
-          const defaultDueDate = new Date();
-          defaultDueDate.setDate(defaultDueDate.getDate() + 30);
+              totalCreatedDues++;
+            }
+          } else {
+            // Fallback if no terms: single full due 30 days out
+            const defaultDueDate = new Date();
+            defaultDueDate.setDate(defaultDueDate.getDate() + 30);
 
-          await tx.student_charge_dues.create({
-            data: {
+            duesToCreate.push({
               student_charge_id: charge.student_charge_id,
               amount_due: compAmount,
               due_date: defaultDueDate,
               status: 'pending',
               created_by: safeUserId,
               updated_by: safeUserId,
-            },
-          });
+            });
 
-          totalCreatedDues++;
+            totalCreatedDues++;
+          }
+
+          createdChargesSummary.push({
+            charge_id: charge.student_charge_id,
+            component_name: comp.component_name,
+            amount: compAmount,
+          });
         }
 
-        createdChargesSummary.push({
-          charge_id: charge.student_charge_id,
-          component_name: comp.component_name,
-          amount: compAmount,
-        });
-      }
+        if (duesToCreate.length > 0) {
+          if (typeof tx.student_charge_dues.createMany === 'function') {
+            await tx.student_charge_dues.createMany({ data: duesToCreate });
+          } else {
+            for (const dueData of duesToCreate) {
+              await tx.student_charge_dues.create({ data: dueData });
+            }
+          }
+        }
 
-      return {
-        assignment: createdAssignment,
-        totalAmount: totalChargesAmount,
-        chargesCount: createdChargesSummary.length,
-        duesCount: totalCreatedDues,
-      };
-    });
+        return {
+          assignment: createdAssignment,
+          totalAmount: totalChargesAmount,
+          chargesCount: createdChargesSummary.length,
+          duesCount: totalCreatedDues,
+        };
+      },
+      { maxWait: 15000, timeout: 45000 },
+    );
 
     // Authoritative fee assessment notification event emission
     FinanceNotificationService.publishEvent({

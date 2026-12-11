@@ -10,6 +10,8 @@ import {
 import { ParentError, ParentForbiddenError } from '../errors/parent.errors';
 import { LearningResourceService } from '../../academic-management/services/learning-resource.service';
 import { UserAvatarService } from '../../user-management/services/user-avatar.service';
+import { UpdateParentChildProfileDto } from '../dto/request/update-parent-child-profile.dto';
+import { StudentDocumentService } from '../../student-management/services/student-document.service';
 
 export interface AuthorizedChildContext {
   child: RawLinkedChild;
@@ -367,6 +369,36 @@ export class ParentPortalService {
           )
         : [];
 
+    const [studentExtras, guardianRecord, applicationExtras] = await Promise.all([
+      prisma.students.findFirst({
+        where: { student_id: child.student_id, org_id: orgId },
+        select: { nationality: true },
+      }),
+      prisma.parents.findFirst({
+        where: { org_id: orgId, user_id: userId },
+        select: {
+          parent_id: true,
+          first_name: true,
+          last_name: true,
+          phone: true,
+          email: true,
+          occupation: true,
+        },
+      }),
+      child.application_id
+        ? prisma.admissions_applications.findFirst({
+            where: { application_id: child.application_id, org_id: orgId },
+            select: {
+              nationality: true,
+              previous_school_name: true,
+              previous_school_board: true,
+              previous_grade: true,
+              previous_school_year: true,
+            },
+          })
+        : Promise.resolve(null),
+    ]);
+
     return {
       organization: orgMeta,
       child: {
@@ -378,11 +410,30 @@ export class ParentPortalService {
         full_name: child.full_name,
         dob: child.dob,
         gender: child.gender,
+        nationality: studentExtras?.nationality || applicationExtras?.nationality || null,
         admission_date: child.admission_date,
         status: child.student_status,
         relationship: child.relationship,
         is_primary_contact: child.is_primary_contact,
         photo_url: photoUrl,
+        guardian: guardianRecord
+          ? {
+              parent_id: guardianRecord.parent_id,
+              first_name: guardianRecord.first_name,
+              last_name: guardianRecord.last_name,
+              phone: guardianRecord.phone,
+              email: guardianRecord.email,
+              occupation: guardianRecord.occupation,
+            }
+          : null,
+        previous_school: applicationExtras
+          ? {
+              previous_school_name: applicationExtras.previous_school_name,
+              previous_school_board: applicationExtras.previous_school_board,
+              previous_grade: applicationExtras.previous_grade,
+              previous_school_year: applicationExtras.previous_school_year,
+            }
+          : null,
         board_affiliation: currentEnrollment?.grade_board || orgMeta?.board_affiliation || null,
         current_enrollment: currentEnrollment
           ? {
@@ -482,6 +533,68 @@ export class ParentPortalService {
       currentEnrollment.section_id,
     );
 
+    return this.buildTodayTimetableResponse(
+      child.student_id,
+      currentEnrollment,
+      timetable,
+      requestedWeekday,
+      actualTodayWeekday,
+      currentTimeHHMM,
+      now,
+    );
+  }
+
+  private static buildTodayTimetableResponse(
+    studentId: string,
+    currentEnrollment: {
+      grade_name: string | null;
+      section_name: string | null;
+      academic_year_name: string | null;
+      section_id: string | null;
+    } | null,
+    timetable: Awaited<ReturnType<typeof ParentPortalRepository.findChildTimetable>> | null,
+    requestedWeekday: number,
+    actualTodayWeekday: number,
+    currentTimeHHMM: string,
+    now: Date,
+  ) {
+    if (!currentEnrollment) {
+      return {
+        child_id: studentId,
+        has_active_enrollment: false,
+        has_published_timetable: false,
+        weekday: requestedWeekday,
+        weekday_name: WEEKDAY_NAMES[requestedWeekday] || 'Day',
+        date: formatDateIso(now),
+        is_working_day: false,
+        current_class: null,
+        next_class: null,
+        current_slot: null,
+        teaching_classes_count: 0,
+        slots: [],
+      };
+    }
+
+    if (!currentEnrollment.section_id || !timetable) {
+      return {
+        child_id: studentId,
+        has_active_enrollment: true,
+        has_section_assignment: Boolean(currentEnrollment.section_id),
+        has_published_timetable: false,
+        grade_name: currentEnrollment.grade_name,
+        academic_year_name: currentEnrollment.academic_year_name,
+        weekday: requestedWeekday,
+        weekday_name: WEEKDAY_NAMES[requestedWeekday] || 'Day',
+        date: formatDateIso(now),
+        is_working_day: false,
+        current_class: null,
+        next_class: null,
+        current_slot: null,
+        teaching_classes_count: 0,
+        slots: [],
+      };
+    }
+
     const dayEntries = timetable.entries.filter((e) => Number(e.weekday) === requestedWeekday);
     const isWorkingDay =
       timetable.workingWeekdays.length === 0
@@ -511,7 +624,7 @@ export class ParentPortalService {
       slots.find((s) => !s.is_break && s.timetable_entry_id && s.status === 'upcoming') || null;
 
     return {
-      child_id: child.student_id,
+      child_id: studentId,
       has_active_enrollment: true,
       has_section_assignment: true,
       has_published_timetable: Boolean(timetable.publishedVersion),
@@ -576,6 +689,43 @@ export class ParentPortalService {
       currentEnrollment.section_id,
     );
 
+    return this.buildWeeklyTimetableResponse(
+      child.student_id,
+      currentEnrollment,
+      timetable,
+      currentWeekday,
+      currentTimeHHMM,
+    );
+  }
+
+  private static buildWeeklyTimetableResponse(
+    studentId: string,
+    currentEnrollment: {
+      grade_name: string | null;
+      section_name: string | null;
+      academic_year_name: string | null;
+      section_id: string | null;
+    } | null,
+    timetable: Awaited<ReturnType<typeof ParentPortalRepository.findChildTimetable>> | null,
+    currentWeekday: number,
+    currentTimeHHMM: string,
+  ) {
+    if (!currentEnrollment || !currentEnrollment.section_id || !timetable) {
+      return {
+        child_id: studentId,
+        has_active_enrollment: Boolean(currentEnrollment),
+        has_section_assignment: Boolean(currentEnrollment?.section_id),
+        has_published_timetable: false,
+        grade_name: currentEnrollment?.grade_name || null,
+        section_name: currentEnrollment?.section_name || null,
+        academic_year_name: currentEnrollment?.academic_year_name || null,
+        current_weekday: currentWeekday,
+        working_weekdays: [],
+        periods: [],
+        days: [],
+      };
+    }
+
     const weekdays =
       timetable.workingWeekdays.length > 0 ? timetable.workingWeekdays : [1, 2, 3, 4, 5];
 
@@ -599,7 +749,7 @@ export class ParentPortalService {
       : [];
 
     return {
-      child_id: child.student_id,
+      child_id: studentId,
       has_active_enrollment: true,
       has_section_assignment: true,
       has_published_timetable: Boolean(timetable.publishedVersion),
@@ -703,6 +853,49 @@ export class ParentPortalService {
       subjectId,
     );
 
+    return this.buildCurriculumResponse(
+      child.student_id,
+      currentEnrollment,
+      plans,
+      currentEnrollment.grade_board || orgMeta?.board_affiliation || null,
+    );
+  }
+
+  private static buildCurriculumResponse(
+    studentId: string,
+    currentEnrollment: {
+      academic_year_name: string | null;
+      grade_name: string | null;
+      section_name: string | null;
+    } | null,
+    plans: any[],
+    boardAffiliation: string | null,
+  ) {
+    if (!currentEnrollment) {
+      return {
+        child_id: studentId,
+        has_active_enrollment: false,
+        board_affiliation: boardAffiliation,
+        plans: [],
+        pacing_summary: {
+          published_subjects_count: 0,
+          total_units: 0,
+          total_outcomes: 0,
+          scheduled_completed_units: 0,
+          scheduled_in_progress_units: 0,
+          scheduled_upcoming_units: 0,
+          scheduled_timeline_percent: null,
+        },
+        unsupported_tracking: {
+          attendance: false,
+          exam_marks: false,
+          report_cards: false,
+          assignment_submissions: false,
+          verified_topic_completion: false,
+        },
+      };
+    }
+
     const now = new Date();
     let totalUnits = 0;
     let totalOutcomes = 0;
@@ -772,12 +965,12 @@ export class ParentPortalService {
       totalUnits > 0 ? Math.round((scheduledCompletedUnits / totalUnits) * 100) : null;
 
     return {
-      child_id: child.student_id,
+      child_id: studentId,
       has_active_enrollment: true,
       academic_year_name: currentEnrollment.academic_year_name,
       grade_name: currentEnrollment.grade_name,
       section_name: currentEnrollment.section_name,
-      board_affiliation: currentEnrollment.grade_board || orgMeta?.board_affiliation || null,
+      board_affiliation: boardAffiliation,
       plans: enrichedPlans,
       pacing_summary: {
         published_subjects_count: enrichedPlans.length,
@@ -1000,17 +1193,20 @@ export class ParentPortalService {
     userEmail: string | null | undefined,
     requestedChildId?: string,
   ) {
-    const childrenOverview = await this.listAuthorizedChildren(orgId, userId, userEmail);
+    const [childrenOverview, unreadNotificationsCount] = await Promise.all([
+      this.listAuthorizedChildren(orgId, userId, userEmail),
+      prisma.notifications
+        .count({
+          where: {
+            org_id: orgId,
+            recipient_user_id: userId,
+            is_read: false,
+            OR: [{ expires_at: null }, { expires_at: { gt: new Date() } }],
+          },
+        })
+        .catch(() => 0),
+    ]);
     const { organization, current_academic_year, children } = childrenOverview;
-
-    const unreadNotificationsCount = await prisma.notifications.count({
-      where: {
-        org_id: orgId,
-        recipient_user_id: userId,
-        is_read: false,
-        OR: [{ expires_at: null }, { expires_at: { gt: new Date() } }],
-      },
-    });
 
     const selectedChild =
       (requestedChildId ? children.find((c) => c.student_id === requestedChildId) : undefined) ||
@@ -1044,22 +1240,112 @@ export class ParentPortalService {
       (c) => c.current_enrollment?.enrollment_status === 'active',
     ).length;
 
-    const todayStr = formatDateIso(new Date());
+    const now = new Date();
+    const todayStr = formatDateIso(now);
+    const currentWeekday = getIsoWeekday(now);
+    const currentTimeHHMM = formatTimeHHMM(now);
+    const enr = selectedChild.current_enrollment;
+    const boardAffiliation =
+      selectedChild.board_affiliation || organization?.board_affiliation || null;
 
-    const [todayTimetable, weeklyTimetable, subjectsRes, curriculumRes, resourcesRes, calendarRes] =
-      await Promise.all([
-        this.getChildTodayTimetable(orgId, userId, userEmail, selectedChild.student_id),
-        this.getChildWeeklyTimetable(orgId, userId, userEmail, selectedChild.student_id),
-        this.getChildSubjects(orgId, userId, userEmail, selectedChild.student_id),
-        this.getChildCurriculumAndProgress(orgId, userId, userEmail, selectedChild.student_id),
-        this.getChildResources(orgId, userId, userEmail, selectedChild.student_id, {
-          page: 1,
-          limit: 6,
-        }),
-        this.getChildCalendar(orgId, userId, userEmail, selectedChild.student_id, {
-          fromDate: todayStr,
-        }),
-      ]);
+    const [
+      timetableSettled,
+      subjectsSettled,
+      curriculumSettled,
+      resourcesSettled,
+      calendarSettled,
+    ] = await Promise.allSettled([
+      enr?.section_id
+        ? ParentPortalRepository.findChildTimetable(
+            orgId,
+            enr.academic_year_id,
+            enr.academic_year_grade_id,
+            enr.section_id,
+          )
+        : Promise.resolve(null),
+      enr
+        ? ParentPortalRepository.findChildSubjects(
+            orgId,
+            selectedChild.student_id,
+            enr.grade_id,
+            enr.academic_year_grade_id,
+            enr.section_id,
+          )
+        : Promise.resolve([]),
+      enr
+        ? ParentPortalRepository.findChildCurriculum(orgId, enr.academic_year_grade_id)
+        : Promise.resolve([]),
+      enr
+        ? ParentPortalRepository.findChildResources(
+            orgId,
+            selectedChild.student_id,
+            enr.grade_id,
+            enr.section_id,
+            { page: 1, limit: 6 },
+          )
+        : Promise.resolve({ items: [], total: 0 }),
+      enr
+        ? ParentPortalRepository.findChildCalendar(
+            orgId,
+            enr.academic_year_id,
+            enr.academic_year_grade_id,
+            { fromDate: todayStr },
+          )
+        : Promise.resolve({
+            is_published: false,
+            calendar: null,
+            working_days: [],
+            terms: [],
+            entries: [],
+          }),
+    ]);
+
+    if (timetableSettled.status === 'rejected') {
+      console.warn('[ParentDashboard] timetable widget failed:', timetableSettled.reason);
+    }
+    if (subjectsSettled.status === 'rejected') {
+      console.warn('[ParentDashboard] subjects widget failed:', subjectsSettled.reason);
+    }
+    if (curriculumSettled.status === 'rejected') {
+      console.warn('[ParentDashboard] curriculum widget failed:', curriculumSettled.reason);
+    }
+    if (resourcesSettled.status === 'rejected') {
+      console.warn('[ParentDashboard] resources widget failed:', resourcesSettled.reason);
+    }
+    if (calendarSettled.status === 'rejected') {
+      console.warn('[ParentDashboard] calendar widget failed:', calendarSettled.reason);
+    }
+
+    const timetableData = timetableSettled.status === 'fulfilled' ? timetableSettled.value : null;
+    const todayTimetable = this.buildTodayTimetableResponse(
+      selectedChild.student_id,
+      enr,
+      timetableData,
+      currentWeekday,
+      currentWeekday,
+      currentTimeHHMM,
+      now,
+    );
+    const weeklyTimetable = this.buildWeeklyTimetableResponse(
+      selectedChild.student_id,
+      enr,
+      timetableData,
+      currentWeekday,
+      currentTimeHHMM,
+    );
+    const subjectsList = subjectsSettled.status === 'fulfilled' ? subjectsSettled.value : [];
+    const curriculumRes = this.buildCurriculumResponse(
+      selectedChild.student_id,
+      enr,
+      curriculumSettled.status === 'fulfilled' ? curriculumSettled.value : [],
+      boardAffiliation,
+    );
+    const resourcesData =
+      resourcesSettled.status === 'fulfilled' ? resourcesSettled.value : { items: [], total: 0 };
+    const calendarData =
+      calendarSettled.status === 'fulfilled'
+        ? calendarSettled.value
+        : { is_published: false, calendar: null, working_days: [], terms: [], entries: [] };
 
     return {
       organization,
@@ -1070,21 +1356,21 @@ export class ParentPortalService {
         total_children: children.length,
         active_enrollments: activeEnrollmentsCount,
         today_classes_count: todayTimetable.teaching_classes_count || 0,
-        upcoming_events_count: calendarRes.entries.length,
-        available_resources_count: resourcesRes.meta.total,
+        upcoming_events_count: calendarData.entries.length,
+        available_resources_count: resourcesData.total,
         unread_notifications_count: unreadNotificationsCount,
       },
       selected_child_academic: {
         child: selectedChild,
         today_timetable: todayTimetable,
         weekly_timetable: weeklyTimetable,
-        subjects: subjectsRes.subjects,
-        board_affiliation: subjectsRes.board_affiliation,
+        subjects: subjectsList,
+        board_affiliation: boardAffiliation,
         curriculum_pacing: curriculumRes.pacing_summary,
         curriculum_plans: curriculumRes.plans,
-        recent_resources: resourcesRes.items,
-        upcoming_calendar_entries: calendarRes.entries.slice(0, 6),
-        calendar_terms: calendarRes.terms,
+        recent_resources: resourcesData.items,
+        upcoming_calendar_entries: calendarData.entries.slice(0, 6),
+        calendar_terms: calendarData.terms,
       },
       unsupported_metrics: {
         attendance_percentage: false,
@@ -1092,5 +1378,156 @@ export class ParentPortalService {
         assignment_completion: false,
       },
     };
+  }
+
+  static async updateChildProfile(
+    orgId: string,
+    userId: string,
+    userEmail: string | null | undefined,
+    childId: string,
+    dto: UpdateParentChildProfileDto,
+  ) {
+    const { child } = await this.assertAndResolveChild(orgId, userId, userEmail, childId);
+
+    await prisma.$transaction(async (tx) => {
+      const studentData: any = { updated_at: new Date(), updated_by: userId };
+      if (dto.first_name !== undefined) studentData.first_name = dto.first_name;
+      if (dto.last_name !== undefined) studentData.last_name = dto.last_name;
+      if (dto.dob !== undefined) studentData.dob = dto.dob ? new Date(dto.dob) : null;
+      if (dto.gender !== undefined) studentData.gender = dto.gender;
+      if (dto.nationality !== undefined) studentData.nationality = dto.nationality;
+
+      if (Object.keys(studentData).length > 2) {
+        await tx.students.update({
+          where: { student_id: child.student_id },
+          data: studentData,
+        });
+      }
+
+      const hasParentUpdates =
+        dto.parent_email !== undefined ||
+        dto.parent_phone !== undefined ||
+        dto.parent_occupation !== undefined;
+      if (hasParentUpdates) {
+        const parentRow = await tx.parents.findFirst({
+          where: { org_id: orgId, user_id: userId },
+          select: { parent_id: true },
+        });
+        if (parentRow) {
+          const parentData: any = { updated_at: new Date(), updated_by: userId };
+          if (dto.parent_email !== undefined) parentData.email = dto.parent_email;
+          if (dto.parent_phone !== undefined && dto.parent_phone) {
+            parentData.phone = dto.parent_phone;
+          }
+          if (dto.parent_occupation !== undefined) parentData.occupation = dto.parent_occupation;
+          await tx.parents.update({
+            where: { parent_id: parentRow.parent_id },
+            data: parentData,
+          });
+        }
+      }
+
+      const hasPrevSchoolUpdates =
+        dto.previous_school_name !== undefined ||
+        dto.previous_school_board !== undefined ||
+        dto.previous_grade !== undefined ||
+        dto.previous_school_year !== undefined ||
+        dto.nationality !== undefined;
+
+      if (hasPrevSchoolUpdates && child.application_id) {
+        const appData: any = { updated_at: new Date(), updated_by: userId };
+        if (dto.nationality !== undefined) appData.nationality = dto.nationality;
+        if (dto.previous_school_name !== undefined) {
+          appData.previous_school_name = dto.previous_school_name;
+        }
+        if (dto.previous_school_board !== undefined) {
+          appData.previous_school_board = dto.previous_school_board;
+        }
+        if (dto.previous_grade !== undefined) appData.previous_grade = dto.previous_grade;
+        if (dto.previous_school_year !== undefined) {
+          appData.previous_school_year = dto.previous_school_year;
+        }
+        await tx.admissions_applications.update({
+          where: { application_id: child.application_id },
+          data: appData,
+        });
+      }
+    });
+
+    return this.getChildProfile(orgId, userId, userEmail, childId);
+  }
+
+  static async getChildDocuments(
+    orgId: string,
+    userId: string,
+    userEmail: string | null | undefined,
+    childId: string,
+  ) {
+    const { child } = await this.assertAndResolveChild(orgId, userId, userEmail, childId);
+    if (!child.application_id) {
+      return {
+        student_id: child.student_id,
+        application_id: null,
+        completion: {
+          total_required: 0,
+          uploaded_required: 0,
+          verified_required: 0,
+          rejected_required: 0,
+          pending_required: 0,
+          outstanding_required: 0,
+          total_optional: 0,
+          uploaded_optional: 0,
+        },
+        documents: [],
+      };
+    }
+    return StudentDocumentService.getStudentDocumentsSummary(
+      orgId,
+      child.student_id,
+      child.application_id,
+    );
+  }
+
+  static async uploadChildDocument(
+    orgId: string,
+    userId: string,
+    userEmail: string | null | undefined,
+    childId: string,
+    documentTypeId: string,
+    file?: Express.Multer.File,
+  ) {
+    const { child } = await this.assertAndResolveChild(orgId, userId, userEmail, childId);
+    if (!child.application_id) {
+      throw new ParentError(
+        'Student record is not linked to an admission application for document storage',
+        400,
+        'APPLICATION_LINK_REQUIRED',
+      );
+    }
+    return StudentDocumentService.uploadStudentDocument(
+      orgId,
+      child.application_id,
+      userId,
+      documentTypeId,
+      file,
+    );
+  }
+
+  static async getChildDocumentSignedUrl(
+    orgId: string,
+    userId: string,
+    userEmail: string | null | undefined,
+    childId: string,
+    documentId: string,
+  ) {
+    const { child } = await this.assertAndResolveChild(orgId, userId, userEmail, childId);
+    if (!child.application_id) {
+      throw new ParentError('Document not found for student', 404, 'DOCUMENT_NOT_FOUND');
+    }
+    return StudentDocumentService.getStudentDocumentSignedUrl(
+      orgId,
+      child.application_id,
+      documentId,
+    );
   }
 }

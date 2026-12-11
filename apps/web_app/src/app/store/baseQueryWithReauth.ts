@@ -9,6 +9,7 @@ import { resetAuthenticatedClientState } from '@/lib/auth/sessionReset';
 
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: API_CONFIG.baseUrl,
+  timeout: 20000,
   prepareHeaders: (headers, { getState }) => {
     const state = getState() as RootState;
     const token = state.auth.accessToken || localStorage.getItem(API_CONFIG.tokenKeys.accessToken);
@@ -28,6 +29,12 @@ const rawBaseQuery = fetchBaseQuery({
     return headers;
   },
 });
+
+let inFlightRefreshPromise: Promise<{
+  accessToken: string;
+  refreshToken?: string;
+  user?: any;
+} | null> | null = null;
 
 export const baseQueryWithReauth: BaseQueryFn<
   string | FetchArgs,
@@ -61,23 +68,28 @@ export const baseQueryWithReauth: BaseQueryFn<
       state.auth.refreshToken || localStorage.getItem(API_CONFIG.tokenKeys.refreshToken);
 
     if (refreshToken) {
-      const refreshResult = await rawBaseQuery(
-        {
-          url: '/auth/refresh',
-          method: 'POST',
-          body: { refreshToken },
-        },
-        api,
-        extraOptions,
-      );
+      if (!inFlightRefreshPromise) {
+        inFlightRefreshPromise = Promise.resolve(
+          rawBaseQuery(
+            {
+              url: '/auth/refresh',
+              method: 'POST',
+              body: { refreshToken },
+            },
+            api,
+            extraOptions,
+          ),
+        )
+          .then((res) => (res.data as any) || null)
+          .catch(() => null)
+          .finally(() => {
+            inFlightRefreshPromise = null;
+          });
+      }
 
-      if (refreshResult.data) {
-        const refreshData = refreshResult.data as {
-          accessToken: string;
-          refreshToken?: string;
-          user?: any;
-        };
+      const refreshData = await inFlightRefreshPromise;
 
+      if (refreshData?.accessToken) {
         const currentUser = state.auth.user || refreshData.user;
         if (currentUser) {
           api.dispatch(

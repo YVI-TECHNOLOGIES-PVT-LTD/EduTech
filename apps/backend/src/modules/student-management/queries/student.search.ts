@@ -8,7 +8,11 @@ export class StudentSearchQuery {
   static async execute(params: SearchStudentDto) {
     const q = sanitizeStudentSearchQuery(params);
 
-    const whereClause: any = {};
+    const whereClause: any = {
+      NOT: {
+        admission_no: { startsWith: 'PROV-' },
+      },
+    };
 
     if (q.status) {
       whereClause.status = q.status;

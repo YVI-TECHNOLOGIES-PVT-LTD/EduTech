@@ -84,7 +84,7 @@ export class ReconciliationRepository {
    */
   public static async getSummaryKPIs(
     tenantOrgId: string,
-    options?: { startDate?: string; endDate?: string }
+    options?: { startDate?: string; endDate?: string },
   ): Promise<ReconciliationSummaryKPIs> {
     const db = this.getClient();
 
@@ -134,7 +134,9 @@ export class ReconciliationRepository {
       JOIN students s ON s.student_id = po.student_id
       WHERE s.org_id = ${tenantOrgId}::uuid
         AND pt.created_at >= ${startFilter}
-        AND pt.created_at <= ${endFilter};
+        AND pt.created_at <= ${endFilter}
+        AND COALESCE(pt.gateway_name, '') <> 'MOCK_PAYMENT_GATEWAY'
+        AND COALESCE((pt.gateway_response->>'is_mock')::boolean, false) = false;
     `;
 
     const txSummary = txAggRows[0] || {};
@@ -216,7 +218,7 @@ export class ReconciliationRepository {
    */
   public static async getTransactions(
     tenantOrgId: string,
-    options?: ReconciliationFilterOptions
+    options?: ReconciliationFilterOptions,
   ): Promise<{ transactions: ReconciliationTransactionRecord[]; totalCount: number }> {
     const db = this.getClient();
 
@@ -318,6 +320,8 @@ export class ReconciliationRepository {
       WHERE s.org_id = ${tenantOrgId}::uuid
         AND pt.created_at >= ${startFilter}
         AND pt.created_at <= ${endFilter}
+        AND COALESCE(pt.gateway_name, '') <> 'MOCK_PAYMENT_GATEWAY'
+        AND COALESCE((pt.gateway_response->>'is_mock')::boolean, false) = false
         AND (${paymentMethodFilter}::text IS NULL OR pt.payment_method::text = ${paymentMethodFilter})
         AND (${statusFilter}::text IS NULL OR pt.status::text = ${statusFilter})
         AND (
@@ -371,7 +375,7 @@ export class ReconciliationRepository {
    */
   public static async getTransactionDetail(
     tenantOrgId: string,
-    paymentTransactionId: string
+    paymentTransactionId: string,
   ): Promise<any | null> {
     const db = this.getClient();
 
@@ -466,7 +470,10 @@ export class ReconciliationRepository {
     }
 
     // 5. Total allocations and remaining balance calculations
-    const totalAllocated = allocRows.reduce((sum: number, a: any) => sum + (Number(a.allocated_amount) || 0), 0);
+    const totalAllocated = allocRows.reduce(
+      (sum: number, a: any) => sum + (Number(a.allocated_amount) || 0),
+      0,
+    );
     const remainingUnallocated = Math.max(0, Number(tx.amount) - totalAllocated);
     const dueAmountDue = Number(tx.due_amount_due || 0);
 
@@ -515,22 +522,27 @@ export class ReconciliationRepository {
         student_name: tx.student_name,
         admission_no: tx.admission_no,
       },
-      due: tx.student_charge_due_id ? {
-        student_charge_due_id: tx.student_charge_due_id,
-        amount_due: dueAmountDue,
-        status: tx.due_status,
-        due_date: tx.due_date,
-        charge_description: tx.charge_description,
-        cumulative_allocated: cumulativeDueAllocated,
-        remaining_due: remainingDueOnObligation,
-      } : null,
+      due: tx.student_charge_due_id
+        ? {
+            student_charge_due_id: tx.student_charge_due_id,
+            amount_due: dueAmountDue,
+            status: tx.due_status,
+            due_date: tx.due_date,
+            charge_description: tx.charge_description,
+            cumulative_allocated: cumulativeDueAllocated,
+            remaining_due: remainingDueOnObligation,
+          }
+        : null,
       allocations: allocRows,
       webhooks: webhookRows,
       settlement: settlementItem,
       calculations: {
         total_allocated: totalAllocated,
         remaining_unallocated: remainingUnallocated,
-        is_captured_unallocated: tx.status === 'pending' && (tx.failure_code === 'EXCEEDS_REMAINING_DUE' || Boolean(tx.gateway_response?.gateway_captured)),
+        is_captured_unallocated:
+          tx.status === 'pending' &&
+          (tx.failure_code === 'EXCEEDS_REMAINING_DUE' ||
+            Boolean(tx.gateway_response?.gateway_captured)),
         is_fully_allocated: totalAllocated >= Number(tx.amount),
         has_allocation_mismatch: totalAllocated < Number(tx.amount) && tx.status === 'success',
       },
@@ -542,7 +554,7 @@ export class ReconciliationRepository {
    */
   public static async getExceptions(
     tenantOrgId: string,
-    options?: { limit?: number; offset?: number }
+    options?: { limit?: number; offset?: number },
   ): Promise<{ exceptions: any[]; totalCount: number }> {
     const db = this.getClient();
     const limit = Math.min(Math.max(Number(options?.limit) || 50, 1), 100);
@@ -636,7 +648,7 @@ export class ReconciliationRepository {
       notes?: string | null;
       createdBy?: string | null;
     },
-    client?: any
+    client?: any,
   ): Promise<any> {
     const db = this.getClient(client);
     const rows: any = await db.$queryRaw`
@@ -661,7 +673,7 @@ export class ReconciliationRepository {
     runId: string,
     status: 'completed' | 'completed_with_exceptions' | 'cancelled',
     notes?: string | null,
-    client?: any
+    client?: any,
   ): Promise<void> {
     const db = this.getClient(client);
     await db.$executeRaw`
@@ -677,7 +689,10 @@ export class ReconciliationRepository {
   /**
    * List recent reconciliation runs for tenant.
    */
-  public static async getReconciliationRuns(tenantOrgId: string, limit: number = 20): Promise<any[]> {
+  public static async getReconciliationRuns(
+    tenantOrgId: string,
+    limit: number = 20,
+  ): Promise<any[]> {
     const db = this.getClient();
     const rows: any = await db.$queryRaw`
       SELECT *
@@ -694,7 +709,7 @@ export class ReconciliationRepository {
    */
   public static async getSettlementRecords(
     tenantOrgId: string,
-    options?: { limit?: number; offset?: number }
+    options?: { limit?: number; offset?: number },
   ): Promise<any[]> {
     const db = this.getClient();
     const limit = Math.min(Math.max(Number(options?.limit) || 20, 1), 100);

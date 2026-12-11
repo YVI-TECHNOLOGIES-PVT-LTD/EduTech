@@ -7,6 +7,7 @@ import { StudentEnrollmentController } from '../controllers/student-enrollment.c
 import { StudentParentController } from '../controllers/student-parent.controller';
 import { StudentAnalyticsController } from '../controllers/student-analytics.controller';
 import { StudentAcademicsController } from '../controllers/student-academics.controller';
+import { StudentDocumentController } from '../controllers/student-document.controller';
 import { StudentPolicy } from '../policies/student.policy';
 import { uploadSingleMiddleware } from '../../../middlewares/upload.middleware';
 
@@ -32,6 +33,33 @@ studentRouter.get(
   StudentAnalyticsController.getDashboard,
 );
 studentRouter.get('/search', checkPermission(StudentPolicy.canViewAll()), StudentController.search);
+
+// Student Document Verification Queue & Document Type Configuration (before :id catch-all)
+studentRouter.get(
+  '/documents/queue',
+  checkPermission(StudentPolicy.canViewAll()),
+  StudentDocumentController.listQueue,
+);
+studentRouter.patch(
+  '/documents/:documentId/verify',
+  checkPermission(StudentPolicy.canUpdate()),
+  StudentDocumentController.verifyDocument,
+);
+studentRouter.get(
+  '/document-types',
+  checkPermission(StudentPolicy.canViewAll()),
+  StudentDocumentController.listDocumentTypes,
+);
+studentRouter.post(
+  '/document-types',
+  checkPermission(StudentPolicy.canUpdate()),
+  StudentDocumentController.createDocumentType,
+);
+studentRouter.patch(
+  '/document-types/:typeId',
+  checkPermission(StudentPolicy.canUpdate()),
+  StudentDocumentController.updateDocumentType,
+);
 
 // Student User Identity Linkage Audit & Safe Admin Linking (before :id catch-all)
 studentRouter.get(
@@ -59,6 +87,22 @@ studentRouter.post(
 );
 studentRouter.get('/', checkPermission(StudentPolicy.canViewAll()), StudentController.search);
 studentRouter.get('/:id', checkPermission(StudentPolicy.canView()), StudentController.getById);
+studentRouter.get(
+  '/:id/documents',
+  checkPermission(StudentPolicy.canView()),
+  StudentDocumentController.getStudentDocuments,
+);
+studentRouter.post(
+  '/:id/documents',
+  checkPermission(StudentPolicy.canUpdate()),
+  uploadSingleMiddleware,
+  StudentDocumentController.uploadStudentDocument,
+);
+studentRouter.get(
+  '/:id/documents/:documentId/signed-url',
+  checkPermission(StudentPolicy.canView()),
+  StudentDocumentController.getSignedUrl,
+);
 studentRouter.post('/:id/avatar', uploadSingleMiddleware, StudentController.uploadAvatar);
 studentRouter.delete('/:id/avatar', StudentController.deleteAvatar);
 studentRouter.patch('/:id', checkPermission(StudentPolicy.canUpdate()), StudentController.update);

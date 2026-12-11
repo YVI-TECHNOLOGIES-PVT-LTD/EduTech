@@ -833,6 +833,7 @@ export class ParentFinanceService {
       {
         studentId: safeStudentId,
         studentChargeDueId: targetDueId,
+        dueIds: rawDueIds.length > 0 ? rawDueIds : [targetDueId],
         amount: payableAmount,
         paymentMethod: payload.paymentMethod || (payload as any).payment_method || 'card',
         notes: payload.notes || `Online parent payment for ${student.first_name}`,

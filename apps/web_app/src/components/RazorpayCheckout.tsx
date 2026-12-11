@@ -51,6 +51,7 @@ export interface RazorpayCheckoutProps {
   onSuccess?: (verificationResult: any) => void;
   onError?: (error: any) => void;
   onDismiss?: () => void;
+  useParentFeesApi?: boolean;
 }
 
 export const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
@@ -74,6 +75,7 @@ export const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
   onSuccess,
   onError,
   onDismiss,
+  useParentFeesApi = false,
 }) => {
   const [status, setStatus] = useState<CheckoutPaymentStatus>('ready');
   const [paymentResult, setPaymentResult] = useState<{
@@ -122,12 +124,23 @@ export const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
       }
 
       let createOrderRes: any;
-      try {
-        createOrderRes = await apiClient.post('/create-order', orderPayload);
-      } catch {
-        createOrderRes = await axios.post(`${baseApi}/create-order`, orderPayload);
+      if (useParentFeesApi) {
+        createOrderRes = await apiClient.post('/v1/fees/my/payments/create-order', {
+          studentId,
+          studentChargeDueId: studentChargeDueId || dueIds?.[0],
+          dueIds,
+          amount: amountInRupees,
+          paymentMethod: 'card',
+          notes: notes ? JSON.stringify(notes) : undefined,
+        });
+      } else {
+        try {
+          createOrderRes = await apiClient.post('/create-order', orderPayload);
+        } catch {
+          createOrderRes = await axios.post(`${baseApi}/create-order`, orderPayload);
+        }
       }
-      const orderData = createOrderRes.data;
+      const orderData = createOrderRes.data?.data || createOrderRes.data;
 
       if (!orderData || !orderData.order_id) {
         throw new Error('Server failed to return a valid Razorpay order_id.');
@@ -167,23 +180,41 @@ export const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
           try {
             // STEP 3: Call Backend to Authoritatively Verify Signature & Status
             let verifyRes: any;
-            try {
-              verifyRes = await apiClient.post('/verify-payment', {
+            if (useParentFeesApi) {
+              verifyRes = await apiClient.post('/v1/fees/my/payments/verify', {
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_signature: response.razorpay_signature,
                 payment_order_id: orderData.payment_order_id,
               });
-            } catch {
-              verifyRes = await axios.post(`${baseApi}/verify-payment`, {
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-                payment_order_id: orderData.payment_order_id,
-              });
+            } else {
+              try {
+                verifyRes = await apiClient.post('/verify-payment', {
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature,
+                  payment_order_id: orderData.payment_order_id,
+                });
+              } catch {
+                verifyRes = await axios.post(`${baseApi}/verify-payment`, {
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature,
+                  payment_order_id: orderData.payment_order_id,
+                });
+              }
             }
 
-            const data = verifyRes.data;
+            const rawData = verifyRes.data?.data || verifyRes.data;
+            const data =
+              verifyRes.data?.success !== undefined
+                ? {
+                    success: verifyRes.data.success,
+                    ...rawData,
+                    status: rawData?.status || 'committed',
+                    ledger_updated: true,
+                  }
+                : rawData;
 
             if (data?.success) {
               if (data.status === 'committed' && data.ledger_updated) {

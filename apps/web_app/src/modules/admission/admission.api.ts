@@ -500,6 +500,100 @@ export const admissionApi = {
     },
   ) => apiClient.post(`/v1/applications/${applicationId}/payment`, payload || {}),
 
+  // End-to-End Admission -> Scholarship -> Q1 Fee -> Offer -> Mock Payment -> Registration Gate
+  getOnboardingWorkflow: (applicationId: string) =>
+    apiClient.get(`/v1/applications/${applicationId}/workflow`, { timeout: 60000 }),
+
+  getFirstQuarterFee: (applicationId: string) =>
+    apiClient.get(`/v1/applications/${applicationId}/q1-fee`),
+
+  assessScholarship: (
+    applicationId: string,
+    payload: {
+      scholarship_name?: string;
+      scholarship_type?: string;
+      scholarship_mode?: 'percentage' | 'fixed_amount';
+      scholarship_value?: number;
+      scholarship_status?: 'recommended' | 'approved' | 'rejected';
+      concession_name?: string;
+      concession_mode?: 'percentage' | 'fixed_amount';
+      concession_value?: number;
+      concession_status?: 'recommended' | 'approved' | 'rejected';
+      remarks?: string;
+    },
+  ) => apiClient.post(`/v1/applications/${applicationId}/scholarship-assessment`, payload),
+
+  generateOfferWorkflow: (
+    applicationId: string,
+    payload?: {
+      template_id?: string;
+      expiry_days?: number;
+      offer_expiry_date?: string;
+      conditions?: string;
+      force_reissue?: boolean;
+    },
+  ) => apiClient.post(`/v1/applications/${applicationId}/offer/generate`, payload || {}),
+
+  sendOfferWorkflow: (applicationId: string) =>
+    apiClient.post(`/v1/applications/${applicationId}/offer/send`),
+
+  respondToOffer: (
+    applicationId: string,
+    payload: { response: 'accepted' | 'declined'; remarks?: string },
+  ) =>
+    apiClient.post(`/v1/applications/${applicationId}/offer/respond`, payload, {
+      timeout: 60000,
+    }),
+
+  simulateMockPayment: (
+    applicationId: string,
+    payload: {
+      outcome: 'successful' | 'failed' | 'cancelled';
+      mock_payment_reference?: string;
+      payment_method?: string;
+    },
+  ) => apiClient.post(`/v1/applications/${applicationId}/mock-payment/simulate`, payload),
+
+  requestQ1CashPayment: (applicationId: string, payload?: { remarks?: string }) =>
+    apiClient.post(`/v1/applications/${applicationId}/q1-cash-request`, payload || {}, {
+      timeout: 60000,
+    }),
+
+  recordQ1CashPayment: (
+    applicationId: string,
+    payload?: { transaction_reference?: string; remarks?: string },
+  ) =>
+    apiClient.post(`/v1/applications/${applicationId}/q1-cash-payment`, payload || {}, {
+      timeout: 60000,
+    }),
+
+  registerStudentAfterPayment: (
+    applicationId: string,
+    payload?: { section_id?: string; roll_number?: string; remarks?: string },
+  ) => apiClient.post(`/v1/applications/${applicationId}/register-student`, payload || {}),
+
+  getOnboardingForm: (applicationId: string) =>
+    apiClient.get(`/v1/applications/${applicationId}/onboarding`),
+
+  saveOnboardingDraft: (applicationId: string, payload: any) =>
+    apiClient.put(`/v1/applications/${applicationId}/onboarding/draft`, payload),
+
+  submitOnboarding: (applicationId: string, payload: any) =>
+    apiClient.post(`/v1/applications/${applicationId}/onboarding/submit`, payload, {
+      timeout: 60000,
+    }),
+
+  getApplicationFeeStructures: (applicationId: string) =>
+    apiClient.get(`/v1/applications/${applicationId}/fee-structures`),
+
+  assignApplicationFeeStructure: (
+    applicationId: string,
+    payload: { fee_structure_id: string; installment_plan_id?: string },
+  ) => apiClient.post(`/v1/applications/${applicationId}/assign-fee-structure`, payload),
+
+  confirmEnrolmentByAdmin: (applicationId: string) =>
+    apiClient.post(`/v1/applications/${applicationId}/confirm-enrolment`),
+
   getApplicationProgress: (applicationId: string) =>
     apiClient.get(`/v1/admission/application/${applicationId}/progress`, { silent: true } as any),
 

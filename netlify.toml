@@ -11,10 +11,10 @@
 
 [context.production.environment]
   # Production API URL
-  VITE_API_URL = "https://edutrack-backend-0fyq.onrender.com/api"
+  VITE_API_URL = "https://edutech-1-6gvr.onrender.com/api"
 
 [context.deploy-preview.environment]
-  VITE_API_URL = "https://edutrack-backend-0fyq.onrender.com/api"
+  VITE_API_URL = "https://edutech-1-6gvr.onrender.com/api"
 
 [[redirects]]
   from = "/*"

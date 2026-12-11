@@ -224,6 +224,7 @@ export class ParentPortalRepository {
       LEFT JOIN users u_stu ON u_stu.user_id = st.user_id
       WHERE sp.parent_id = ANY($1::uuid[])
         AND st.org_id = $2::uuid
+        AND st.admission_no NOT LIKE 'PROV-%'
         ${targetChildId ? 'AND st.student_id = $3::uuid' : ''}
       ORDER BY sp.is_primary_contact DESC, st.first_name ASC, st.last_name ASC
     `;

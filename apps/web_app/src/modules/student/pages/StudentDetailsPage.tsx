@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { apiClient } from '@/lib/api-client';
 import { useStudent } from '../hooks/useStudent';
 import { useIdentity } from '../hooks/useIdentity';
 import { StudentAvatar } from '../components/shared/StudentAvatar';
@@ -29,6 +30,74 @@ export function StudentDetailsPage() {
   const { student, timeline, history, isLoadingStudent } = useStudent(id || '');
   const { barcode } = useIdentity(id);
   const [activeTab, setActiveTab] = useState('Overview');
+  const [realDocs, setRealDocs] = useState<
+    Array<{
+      id: string;
+      document_type: string;
+      file_url: string;
+      status: 'pending' | 'verified' | 'rejected';
+      remarks?: string;
+    }>
+  >([]);
+  const [docsError, setDocsError] = useState<string | null>(null);
+
+  const loadStudentDocs = useCallback(async () => {
+    if (!id) return;
+    setDocsError(null);
+    try {
+      const res = await apiClient.get<any>(`/v1/students/${id}/documents`);
+      const payload = res.data?.data || res.data;
+      const uploaded = (payload?.documents || []).filter((d: any) => d.document_id);
+      const withUrls = await Promise.all(
+        uploaded.map(async (d: any) => {
+          let fileUrl = '';
+          try {
+            const signedRes = await apiClient.get<any>(
+              `/v1/students/${id}/documents/${d.document_id}/signed-url`,
+            );
+            fileUrl = signedRes.data?.data?.signed_url || '';
+          } catch {
+            fileUrl = '';
+          }
+          return {
+            id: d.document_id,
+            document_type: d.document_name,
+            file_url: fileUrl,
+            status: (d.verify_status === 'verified' || d.verify_status === 'rejected'
+              ? d.verify_status
+              : 'pending') as 'pending' | 'verified' | 'rejected',
+            remarks: d.verification_remarks || undefined,
+          };
+        }),
+      );
+      setRealDocs(withUrls);
+    } catch (err: any) {
+      setDocsError(err?.response?.data?.error || err?.message || 'Failed to load documents');
+    }
+  }, [id]);
+
+  useEffect(() => {
+    if (activeTab === 'Documents') {
+      loadStudentDocs();
+    }
+  }, [activeTab, loadStudentDocs]);
+
+  const handleVerifyStudentDoc = async (
+    docId: string,
+    status: 'verified' | 'rejected',
+    remark: string,
+  ) => {
+    setDocsError(null);
+    try {
+      await apiClient.patch(`/v1/students/documents/${docId}/verify`, {
+        verify_status: status,
+        verification_remarks: remark || undefined,
+      });
+      await loadStudentDocs();
+    } catch (err: any) {
+      setDocsError(err?.response?.data?.error || err?.message || 'Verification failed');
+    }
+  };
 
   const tabs = [
     'Overview',
@@ -316,7 +385,16 @@ export function StudentDetailsPage() {
           </div>
         )}
 
-        {activeTab === 'Documents' && <StudentDocumentViewer documents={mockDocs} />}
+        {activeTab === 'Documents' && (
+          <div className="space-y-3">
+            {docsError && (
+              <div className="p-3 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs">
+                {docsError}
+              </div>
+            )}
+            <StudentDocumentViewer documents={realDocs} onVerify={handleVerifyStudentDoc} />
+          </div>
+        )}
 
         {activeTab === 'Identity Card' && (
           <IdentityCardPreview student={mockStudent} barcodeUrl={barcode?.barcode_url} />

@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { ParentPortalService } from '../services/parent-portal.service';
 import { ParentError } from '../errors/parent.errors';
+import { updateParentChildProfileSchema } from '../dto/request/update-parent-child-profile.dto';
 import { extractParentSessionContext } from '../policies/parent-portal.policy';
 
 function handleControllerError(res: Response, err: any, fallbackMessage: string) {
@@ -204,6 +205,87 @@ export class ParentPortalController {
       return res.status(200).json({ success: true, data });
     } catch (err: any) {
       return handleControllerError(res, err, 'Failed to fetch academic calendar');
+    }
+  }
+
+  static async updateChildProfile(req: Request, res: Response) {
+    try {
+      const { orgId, userId, email } = extractParentSessionContext(req);
+      const { childId } = req.params;
+      const parsed = updateParentChildProfileSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            code: 'VALIDATION_FAILED',
+            message: 'Validation failed',
+            details: parsed.error.format(),
+          },
+        });
+      }
+      const data = await ParentPortalService.updateChildProfile(
+        orgId,
+        userId,
+        email,
+        childId,
+        parsed.data,
+      );
+      return res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      return handleControllerError(res, err, 'Failed to update child profile');
+    }
+  }
+
+  static async getChildDocuments(req: Request, res: Response) {
+    try {
+      const { orgId, userId, email } = extractParentSessionContext(req);
+      const { childId } = req.params;
+      const data = await ParentPortalService.getChildDocuments(orgId, userId, email, childId);
+      return res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      return handleControllerError(res, err, 'Failed to fetch child documents');
+    }
+  }
+
+  static async uploadChildDocument(req: Request, res: Response) {
+    try {
+      const { orgId, userId, email } = extractParentSessionContext(req);
+      const { childId } = req.params;
+      const documentTypeId = String(req.body?.document_type_id || '').trim();
+      if (!documentTypeId) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_FAILED', message: 'document_type_id is required' },
+        });
+      }
+      const data = await ParentPortalService.uploadChildDocument(
+        orgId,
+        userId,
+        email,
+        childId,
+        documentTypeId,
+        (req as any).file,
+      );
+      return res.status(201).json({ success: true, data });
+    } catch (err: any) {
+      return handleControllerError(res, err, 'Failed to upload child document');
+    }
+  }
+
+  static async getChildDocumentSignedUrl(req: Request, res: Response) {
+    try {
+      const { orgId, userId, email } = extractParentSessionContext(req);
+      const { childId, documentId } = req.params;
+      const data = await ParentPortalService.getChildDocumentSignedUrl(
+        orgId,
+        userId,
+        email,
+        childId,
+        documentId,
+      );
+      return res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      return handleControllerError(res, err, 'Failed to generate signed document URL');
     }
   }
 }

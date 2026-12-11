@@ -32,6 +32,7 @@ export interface StudentResponseDto {
   student_name: string;
   dob: string | null;
   gender: string | null;
+  nationality: string | null;
   admission_date: string | null;
   status: string;
   created_at: string;

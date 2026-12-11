@@ -1,21 +1,27 @@
 import { supabase } from '../supabase';
 
+let inFlightSessionPromise: Promise<string | null> | null = null;
+
+async function getSupabaseAccessTokenOnce(): Promise<string | null> {
+  if (!inFlightSessionPromise) {
+    inFlightSessionPromise = supabase.auth
+      .getSession()
+      .then(({ data: { session } }) => session?.access_token || null)
+      .catch(() => null)
+      .finally(() => {
+        inFlightSessionPromise = null;
+      });
+  }
+  return inFlightSessionPromise;
+}
+
 export const authRequestInterceptor = async (config: any) => {
   // 1. Read Native EduTrack JWT Token from localStorage
   let token = localStorage.getItem('edutrack_access_token');
 
-  // 2. Fallback to Supabase session access_token if native token not found
+  // 2. Fallback to deduplicated Supabase session access_token if native token not found
   if (!token) {
-    try {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      if (session?.access_token) {
-        token = session.access_token;
-      }
-    } catch (error) {
-      // Ignore
-    }
+    token = await getSupabaseAccessTokenOnce();
   }
 
   if (token) {

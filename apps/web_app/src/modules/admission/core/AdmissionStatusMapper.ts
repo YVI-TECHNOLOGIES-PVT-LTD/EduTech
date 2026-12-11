@@ -430,7 +430,10 @@ export function getApplicationStatusSummary(app: any): ApplicationStatusSummary 
     ''
   ).toLowerCase();
 
-  if (rawStatus === 'enrolled' || !!app?.students) {
+  const hasConfirmedStudent = Boolean(
+    app?.students?.admission_no && !String(app.students.admission_no).startsWith('PROV-'),
+  );
+  if (rawStatus === 'enrolled' || Boolean(app?.is_enrolled) || hasConfirmedStudent) {
     evalStatus = 'Enrolled';
     evalLabel = 'Admitted';
     evalVariant = 'success';

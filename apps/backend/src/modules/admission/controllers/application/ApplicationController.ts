@@ -646,29 +646,15 @@ export class ApplicationController {
           },
         });
 
-        // Auto-finalize enrollment into student master if admission fee is paid or waived
-        let studentResult: any = null;
-        const feeStatus = application.admission_fee_payments?.payment_status;
-        if (feeStatus === 'paid' || feeStatus === 'waived') {
-          const { StudentService } =
-            await import('../../../student-management/services/student.service');
-          studentResult = await StudentService.convertApplicationToStudent(
-            id,
-            userId,
-            orgId || application.org_id,
-            req.body,
-          );
-        }
-
+        // Mandatory Registration Gate: Offer acceptance NEVER registers a student directly.
+        // Student registration is unlocked only after First-Quarter mock payment is verified.
         return res.json({
           success: true,
           message:
-            studentResult?.student || studentResult?.is_existing
-              ? 'Admission offer accepted and student enrollment finalized'
-              : 'Admission offer accepted. Please complete admission fee settlement to finalize enrollment.',
-          enrolled: Boolean(studentResult?.student || studentResult?.is_existing),
-          student: studentResult?.student || null,
-          enrollment: studentResult?.enrollment || null,
+            'Admission offer accepted. Please complete First-Quarter mock payment to unlock student registration.',
+          enrolled: false,
+          student: null,
+          enrollment: null,
         });
       }
 
