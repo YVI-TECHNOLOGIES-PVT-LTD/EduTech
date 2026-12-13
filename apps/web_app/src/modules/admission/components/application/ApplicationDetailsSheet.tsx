@@ -18,7 +18,7 @@ import { RejectDocumentDialog } from '../document/RejectDocumentDialog';
 import { RequestResubmissionDialog } from '../document/RequestResubmissionDialog';
 import { BulkDocumentActionDialog, BulkDocumentItem } from '../document/BulkDocumentActionDialog';
 import { Checkbox } from '@/components/ui/checkbox';
-import { useGetDocumentTypesQuery } from '@/shared/api/admission.api';
+import { useGetDocumentTypesQuery, useGetApplicationByIdQuery } from '@/shared/api/admission.api';
 import { PaymentStatusBadge } from '../fee/PaymentStatusBadge';
 import { CollectAdmissionFeeDialog } from '../fee/CollectAdmissionFeeDialog';
 import { AdmissionFeeReceiptDialog } from '../fee/AdmissionFeeReceiptDialog';
@@ -63,11 +63,17 @@ interface ApplicationDetailsSheetProps {
 export const ApplicationDetailsSheet: React.FC<ApplicationDetailsSheetProps> = ({
   isOpen,
   onClose,
-  application,
+  application: initialApplication,
   onOpenUpdateStatus,
   onOpenEdit,
   onOpenWithdraw,
 }) => {
+  const initialAppId = initialApplication?.application_id || initialApplication?.id || '';
+  const { data: liveApplication, refetch: refetchApplication } = useGetApplicationByIdQuery(
+    initialAppId,
+    { skip: !isOpen || !initialAppId },
+  );
+  const application = liveApplication ?? initialApplication;
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<
     'overview' | 'documents' | 'assessment' | 'decision' | 'payment'
@@ -573,6 +579,19 @@ export const ApplicationDetailsSheet: React.FC<ApplicationDetailsSheetProps> = (
                     student_name: studentName,
                   }));
 
+                const uploadedCount = uploadedRows.length;
+                const verifiedCount = uploadedRows.filter(
+                  (r) => r.verify_status === 'verified',
+                ).length;
+                const pendingCount = uploadedRows.filter(
+                  (r) => r.verify_status === 'pending',
+                ).length;
+                const rejectedCount = uploadedRows.filter(
+                  (r) =>
+                    r.verify_status === 'rejected' || r.verify_status === 'resubmission_requested',
+                ).length;
+                const missingMandatoryCount = mandatoryRows.filter((r) => !r.uploaded).length;
+
                 return (
                   <div className="space-y-4">
                     {/* Consolidated Student Document Verification Header */}
@@ -609,6 +628,26 @@ export const ApplicationDetailsSheet: React.FC<ApplicationDetailsSheetProps> = (
                                 </strong>
                               </span>
                             )}
+                          </div>
+                          <div className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
+                            <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold">
+                              Total: {consolidatedRows.length}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold">
+                              Uploaded: {uploadedCount}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold">
+                              Verified: {verifiedCount}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-semibold">
+                              Pending: {pendingCount}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-semibold">
+                              Rejected: {rejectedCount}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300 font-semibold">
+                              Missing Mandatory: {missingMandatoryCount}
+                            </span>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
@@ -1239,18 +1278,27 @@ export const ApplicationDetailsSheet: React.FC<ApplicationDetailsSheetProps> = (
         open={!!selectedVerifyDoc}
         onOpenChange={(open) => !open && setSelectedVerifyDoc(null)}
         document={selectedVerifyDoc}
+        onSuccess={() => {
+          refetchApplication();
+        }}
       />
 
       <RejectDocumentDialog
         open={!!selectedRejectDoc}
         onOpenChange={(open) => !open && setSelectedRejectDoc(null)}
         document={selectedRejectDoc}
+        onSuccess={() => {
+          refetchApplication();
+        }}
       />
 
       <RequestResubmissionDialog
         open={!!selectedResubmitDoc}
         onOpenChange={(open) => !open && setSelectedResubmitDoc(null)}
         document={selectedResubmitDoc}
+        onSuccess={() => {
+          refetchApplication();
+        }}
       />
 
       {/* Production Document Viewer Modal */}
@@ -1267,7 +1315,10 @@ export const ApplicationDetailsSheet: React.FC<ApplicationDetailsSheetProps> = (
         documents={bulkActionState?.docs || []}
         applicationId={application.application_id || application.id}
         studentLabel={`${studentName} (${application.application_number})`}
-        onSuccess={() => setSelectedDocIds([])}
+        onSuccess={() => {
+          setSelectedDocIds([]);
+          refetchApplication();
+        }}
       />
 
       {/* Collect Fee Dialog */}
