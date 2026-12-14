@@ -99,7 +99,7 @@ export function ApplicationWizardPage() {
 
   // Uploaded Documents state
   const [uploadedDocs, setUploadedDocs] = useState<
-    Record<string, { file_name: string; file_size: string }>
+    Record<string, { file_name: string; file_size: string; server_uploaded?: boolean }>
   >({});
   const [selectedFiles, setSelectedFiles] = useState<Record<string, File>>({});
 
@@ -294,7 +294,7 @@ export function ApplicationWizardPage() {
     setSelectedFiles((prev) => ({ ...prev, [docType]: file }));
     setUploadedDocs((prev) => ({
       ...prev,
-      [docType]: { file_name: file.name, file_size: `${sizeMb} MB` },
+      [docType]: { file_name: file.name, file_size: `${sizeMb} MB`, server_uploaded: false },
     }));
   };
 
@@ -430,10 +430,14 @@ export function ApplicationWizardPage() {
 
       const missingFileDocs: string[] = [];
       for (const mDoc of mandatoryDocTypes) {
+        const slugKey = mDoc.document_name.toLowerCase().replace(/[^a-z0-9]/g, '_');
         const hasFile =
           selectedFiles[mDoc.document_type_id] ||
           selectedFiles[mDoc.document_name] ||
-          selectedFiles[mDoc.document_name.toLowerCase().replace(/[^a-z0-9]/g, '_')];
+          selectedFiles[slugKey] ||
+          uploadedDocs[mDoc.document_type_id]?.server_uploaded ||
+          uploadedDocs[mDoc.document_name]?.server_uploaded ||
+          uploadedDocs[slugKey]?.server_uploaded;
 
         if (!hasFile) {
           missingFileDocs.push(mDoc.document_name);
@@ -441,7 +445,7 @@ export function ApplicationWizardPage() {
       }
 
       const missingDraftBinaries = Object.entries(uploadedDocs)
-        .filter(([docKey]) => !selectedFiles[docKey])
+        .filter(([docKey, meta]) => !selectedFiles[docKey] && !meta?.server_uploaded)
         .map(([, meta]) => meta?.file_name || 'Document');
 
       if (missingDraftBinaries.length > 0) {
@@ -565,7 +569,10 @@ export function ApplicationWizardPage() {
       // 3. Concurrent Binary Document Uploads (bounded concurrency of MAX_UPLOAD_CONCURRENCY)
       const fileEntries = Object.entries(selectedFiles);
       const failedDocs: string[] = [];
-      const uploadedDocMap: Record<string, { file_name: string; file_size: string }> = {};
+      const uploadedDocMap: Record<
+        string,
+        { file_name: string; file_size: string; server_uploaded: boolean }
+      > = {};
       const totalDocs = fileEntries.length;
 
       for (const [docTypeId, fileObj] of fileEntries) {
@@ -574,15 +581,14 @@ export function ApplicationWizardPage() {
             `File "${fileObj.name}" (${(fileObj.size / (1024 * 1024)).toFixed(1)} MB) exceeds the 10 MB maximum allowed size.`,
           );
         }
-        if (uploadedDocs[docTypeId] && uploadedDocs[docTypeId].file_name === fileObj.name) {
-          // Already uploaded on server in an earlier attempt; skip duplicate upload
-          continue;
-        }
       }
 
       const pendingEntries = fileEntries.filter(
         ([docTypeId, fileObj]) =>
-          !(uploadedDocs[docTypeId] && uploadedDocs[docTypeId].file_name === fileObj.name),
+          !(
+            uploadedDocs[docTypeId]?.server_uploaded &&
+            uploadedDocs[docTypeId]?.file_name === fileObj.name
+          ),
       );
 
       if (pendingEntries.length > 0) {
@@ -617,6 +623,7 @@ export function ApplicationWizardPage() {
               uploadedDocMap[docTypeId] = {
                 file_name: fileObj.name,
                 file_size: `${(fileObj.size / 1024).toFixed(1)} KB`,
+                server_uploaded: true,
               };
             } catch (uploadErr: any) {
               console.error(`Document upload failed for ${docTypeId}:`, uploadErr);
