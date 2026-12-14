@@ -189,6 +189,48 @@ async function runTests() {
     console.log(
       '✓ Test 4 passed: bulkVerifyDocuments serializes BigInt & computes aggregate status',
     );
+
+    // 5. Regression: getDocumentTypes filters out UUID-named legacy rows, and uploadDocument never creates UUID document_types
+    const origDocTypesFindMany = prisma.document_types.findMany;
+    const origDocTypesCreate = prisma.document_types.create;
+    const origDocTypesFindFirst = prisma.document_types.findFirst;
+    const origAppSubCtx = AdmissionRepository.findSubmissionContextById;
+    try {
+      (prisma.document_types as any).findMany = async () => [
+        { document_type_id: 'dt-1', document_name: 'Birth Certificate', is_mandatory: true },
+        {
+          document_type_id: 'dt-bad',
+          document_name: '102b9b61-6a7d-4c3f-8541-d946d092512c',
+          is_mandatory: false,
+        },
+      ];
+      const filteredTypes = await AdmissionDocumentService.getDocumentTypes('org-1');
+      assert.strictEqual(filteredTypes.length, 1);
+      assert.strictEqual(filteredTypes[0].document_name, 'Birth Certificate');
+
+      let createdUuidDocType = false;
+      (prisma.document_types as any).create = async () => {
+        createdUuidDocType = true;
+        return {};
+      };
+      (prisma.document_types as any).findFirst = async () => null;
+      AdmissionRepository.findSubmissionContextById = async () =>
+        ({ application_id: 'app-1', org_id: 'org-1' }) as any;
+
+      await assert.rejects(async () => {
+        await AdmissionDocumentService.uploadDocument('app-1', 'user-1', {
+          document_code: '204e0735-432b-4eb4-bec1-a113620ca03b',
+          file_path: 'dummy/path.pdf',
+        });
+      });
+      assert.strictEqual(createdUuidDocType, false);
+      console.log('✓ Test 5 passed: UUID-named document_types are filtered and never auto-created');
+    } finally {
+      (prisma.document_types as any).findMany = origDocTypesFindMany;
+      (prisma.document_types as any).create = origDocTypesCreate;
+      (prisma.document_types as any).findFirst = origDocTypesFindFirst;
+      AdmissionRepository.findSubmissionContextById = origAppSubCtx;
+    }
   } finally {
     AdmissionDocumentRepository.findById = origFindById;
     AdmissionDocumentRepository.verify = origVerify;

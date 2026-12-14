@@ -21,13 +21,15 @@ export class AdmissionDocumentService {
     if (!orgId) {
       throw new ApplicationValidationError('Organization ID is required to fetch document types');
     }
-    return prisma.document_types.findMany({
+    const types = await prisma.document_types.findMany({
       where: {
         org_id: orgId,
         is_active: true,
       },
       orderBy: { display_order: 'asc' },
     });
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    return types.filter((dt) => !uuidRegex.test((dt.document_name || '').trim()));
   }
 
   static async getDocumentTypesForApplication(
@@ -142,6 +144,11 @@ export class AdmissionDocumentService {
         academic_records: 'Previous Academic Records',
       };
       const documentName = docNameMap[docCode] || docCode;
+      if (isUuid(documentName) || isUuid(docCode)) {
+        throw new ApplicationValidationError(
+          `Document type ${docCode} not found or inactive for organization ${authoritativeOrgId}`,
+        );
+      }
 
       let docTypeRecord = await prisma.document_types.findFirst({
         where: {

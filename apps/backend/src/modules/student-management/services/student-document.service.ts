@@ -304,10 +304,12 @@ export class StudentDocumentService {
   }
 
   static async listDocumentTypes(orgId: string) {
-    return prisma.document_types.findMany({
+    const types = await prisma.document_types.findMany({
       where: { org_id: orgId },
       orderBy: [{ display_order: 'asc' }, { document_name: 'asc' }],
     });
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    return types.filter((dt) => !uuidRegex.test((dt.document_name || '').trim()));
   }
 
   static async createDocumentType(
@@ -315,6 +317,10 @@ export class StudentDocumentService {
     actorId: string | null,
     dto: z.infer<typeof createDocumentTypeSchema>,
   ) {
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (uuidRegex.test(dto.document_name.trim())) {
+      throw new StudentValidationError('Document type name cannot be a raw UUID');
+    }
     const existing = await prisma.document_types.findFirst({
       where: {
         org_id: orgId,

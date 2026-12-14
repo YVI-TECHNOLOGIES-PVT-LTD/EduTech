@@ -924,21 +924,24 @@ export class StudentOnboardingWorkflowService {
       }
     }
 
-    const documents = docTypes.map((dt) => {
-      const existing = docByType.get(dt.document_type_id);
-      return {
-        document_type_id: dt.document_type_id,
-        document_name: dt.document_name,
-        description: dt.description || null,
-        is_mandatory: dt.is_mandatory,
-        uploaded: Boolean(existing),
-        document_id: existing?.document_id || null,
-        original_file_name: existing?.original_file_name || null,
-        verify_status: existing?.verify_status || 'not_uploaded',
-        verification_remarks: existing?.verification_remarks || null,
-        uploaded_at: existing?.uploaded_at ? existing.uploaded_at.toISOString() : null,
-      };
-    });
+    const uuidNameRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const documents = docTypes
+      .filter((dt) => !uuidNameRegex.test((dt.document_name || '').trim()))
+      .map((dt) => {
+        const existing = docByType.get(dt.document_type_id);
+        return {
+          document_type_id: dt.document_type_id,
+          document_name: dt.document_name,
+          description: dt.description || null,
+          is_mandatory: dt.is_mandatory,
+          uploaded: Boolean(existing),
+          document_id: existing?.document_id || null,
+          original_file_name: existing?.original_file_name || null,
+          verify_status: existing?.verify_status || 'not_uploaded',
+          verification_remarks: existing?.verification_remarks || null,
+          uploaded_at: existing?.uploaded_at ? existing.uploaded_at.toISOString() : null,
+        };
+      });
 
     const draft = persisted?.draft || {};
     const prefilled: OnboardingDraftPayload = {

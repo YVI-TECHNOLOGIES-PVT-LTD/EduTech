@@ -811,7 +811,15 @@ export const ParentOnboardingFormCard: React.FC<ParentOnboardingFormCardProps> =
                         </p>
                       )}
                       {doc.verification_remarks && (
-                        <p className="text-[11px] text-rose-600 mt-0.5">
+                        <p
+                          className={`text-[11px] mt-0.5 ${
+                            doc.verify_status === 'verified'
+                              ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                              : doc.verify_status === 'rejected'
+                                ? 'text-rose-600 font-medium'
+                                : 'text-muted-foreground'
+                          }`}
+                        >
                           Remarks: {doc.verification_remarks}
                         </p>
                       )}
