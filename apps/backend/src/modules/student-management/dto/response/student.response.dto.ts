@@ -8,6 +8,7 @@ export interface EnrollmentResponseDto {
   status: string;
   remarks: string | null;
   section_name?: string | null;
+  grade_name?: string | null;
 }
 
 export interface StudentParentResponseDto {
@@ -27,9 +28,13 @@ export interface StudentResponseDto {
   application_id: string;
   user_id: string | null;
   admission_no: string;
+  application_number?: string | null;
   first_name: string;
   last_name: string | null;
   student_name: string;
+  email?: string | null;
+  phone?: string | null;
+  address?: string | null;
   dob: string | null;
   gender: string | null;
   nationality: string | null;

@@ -355,6 +355,29 @@ export class ParentPortalRepository {
     return prisma.$queryRawUnsafe<any[]>(sql, sectionId, orgId);
   }
 
+  static async resolveSectionIdForGrade(
+    academicYearGradeId: string,
+    sectionId: string,
+  ): Promise<string> {
+    if (!isValidUuid(academicYearGradeId) || !isValidUuid(sectionId)) return sectionId;
+    const matched = await prisma.$queryRawUnsafe<{ section_id: string }[]>(
+      `
+      SELECT s_target.section_id
+      FROM sections s_given
+      JOIN sections s_target
+        ON s_target.academic_year_grade_id = $1::uuid
+       AND LOWER(TRIM(s_target.section_name)) = LOWER(TRIM(s_given.section_name))
+      WHERE s_given.section_id = $2::uuid
+        AND s_given.academic_year_grade_id <> $1::uuid
+      ORDER BY s_target.is_active DESC, s_target.created_at ASC
+      LIMIT 1
+      `,
+      academicYearGradeId,
+      sectionId,
+    );
+    return matched[0]?.section_id || sectionId;
+  }
+
   /**
    * Fetches published timetable version, bell schedule working days/periods, and section entries.
    */
@@ -375,6 +398,8 @@ export class ParentPortalRepository {
     entries: RawTimetableEntryRow[];
     coTeachersBySlotKey: Map<string, string[]>;
   }> {
+    const effectiveSectionId = await this.resolveSectionIdForGrade(academicYearGradeId, sectionId);
+
     const versionRows = await prisma.$queryRawUnsafe<any[]>(
       `
       SELECT
@@ -387,11 +412,20 @@ export class ParentPortalRepository {
       WHERE tv.academic_year_id = $1::uuid
         AND ay.org_id = $2::uuid
         AND tv.status = 'published'::timetable_status
-      ORDER BY tv.version_number DESC, tv.published_at DESC NULLS LAST
+      ORDER BY
+        EXISTS (
+          SELECT 1
+          FROM timetable_entries te
+          WHERE te.timetable_version_id = tv.timetable_version_id
+            AND te.section_id = $3::uuid
+        ) DESC,
+        tv.version_number DESC,
+        tv.published_at DESC NULLS LAST
       LIMIT 1
       `,
       academicYearId,
       orgId,
+      effectiveSectionId,
     );
 
     const publishedVersion = versionRows[0] || null;
@@ -491,9 +525,9 @@ export class ParentPortalRepository {
         JOIN bell_schedule_periods bsp ON bsp.bell_schedule_period_id = te.bell_schedule_period_id
         JOIN academic_year_grade_subjects aygs ON aygs.academic_year_grade_subject_id = te.academic_year_grade_subject_id
         JOIN subjects sub ON sub.subject_id = aygs.subject_id
-        JOIN section_subject_faculty_assignments ssfa ON ssfa.faculty_assignment_id = te.faculty_assignment_id
-        JOIN staff st ON st.staff_id = ssfa.staff_id
-        JOIN users u ON u.user_id = st.user_id
+        LEFT JOIN section_subject_faculty_assignments ssfa ON ssfa.faculty_assignment_id = te.faculty_assignment_id
+        LEFT JOIN staff st ON st.staff_id = ssfa.staff_id
+        LEFT JOIN users u ON u.user_id = st.user_id
         LEFT JOIN classrooms c ON c.classroom_id = te.classroom_id
         WHERE te.timetable_version_id = $1::uuid
           AND te.section_id = $2::uuid
@@ -502,15 +536,25 @@ export class ParentPortalRepository {
         ORDER BY te.weekday ASC, bsp.period_number ASC, bsp.start_time ASC
         `,
         publishedVersion.timetable_version_id,
-        sectionId,
+        effectiveSectionId,
         orgId,
       );
+
+      if (entries.length === 0) {
+        console.warn('[ParentPortalRepository.findChildTimetable] 0 published entries found', {
+          publishedVersionId: publishedVersion.timetable_version_id,
+          academicYearId,
+          academicYearGradeId,
+          sectionId: effectiveSectionId,
+          orgId,
+        });
+      }
     }
 
     // Also include active co-teachers mapped to the section & subject offering
     const coTeachersBySlotKey = new Map<string, string[]>();
     if (entries.length > 0) {
-      const facultyRows = await this.findSectionFaculty(orgId, sectionId);
+      const facultyRows = await this.findSectionFaculty(orgId, effectiveSectionId);
       for (const f of facultyRows) {
         const key = `${f.academic_year_grade_subject_id}`;
         const list = coTeachersBySlotKey.get(key) || [];

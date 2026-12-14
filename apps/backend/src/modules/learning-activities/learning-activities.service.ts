@@ -1033,11 +1033,17 @@ export class LearningActivitiesService {
 
   // ─── PARENT READ-ONLY WORKSPACE ──────────────────────────────────────────
 
-  private static async requireLinkedChild(orgId: string, parentUserId: string, childId: string) {
+  private static async requireLinkedChild(
+    orgId: string,
+    parentUserId: string,
+    childId: string,
+    parentEmail?: string | null,
+  ) {
     const child = await LearningActivitiesRepository.getParentLinkedChildContext(
       orgId,
       parentUserId,
       childId,
+      parentEmail,
     );
     if (!child) {
       throw new LearningActivityForbiddenError(
@@ -1047,8 +1053,13 @@ export class LearningActivitiesService {
     return child;
   }
 
-  static async getParentChildOverview(orgId: string, parentUserId: string, childId: string) {
-    const child = await this.requireLinkedChild(orgId, parentUserId, childId);
+  static async getParentChildOverview(
+    orgId: string,
+    parentUserId: string,
+    childId: string,
+    parentEmail?: string | null,
+  ) {
+    const child = await this.requireLinkedChild(orgId, parentUserId, childId, parentEmail);
     return LearningActivitiesRepository.getParentChildOverview(orgId, child);
   }
 
@@ -1057,8 +1068,9 @@ export class LearningActivitiesService {
     parentUserId: string,
     childId: string,
     filters: ActivityListFilters,
+    parentEmail?: string | null,
   ) {
-    const child = await this.requireLinkedChild(orgId, parentUserId, childId);
+    const child = await this.requireLinkedChild(orgId, parentUserId, childId, parentEmail);
     if (!child.section_id) {
       return { items: [], total: 0, page: filters.page, limit: filters.limit, total_pages: 1 };
     }
@@ -1076,8 +1088,9 @@ export class LearningActivitiesService {
     parentUserId: string,
     childId: string,
     activityId: string,
+    parentEmail?: string | null,
   ) {
-    const child = await this.requireLinkedChild(orgId, parentUserId, childId);
+    const child = await this.requireLinkedChild(orgId, parentUserId, childId, parentEmail);
     const activity = await LearningActivitiesRepository.getActivityByIdScoped(orgId, activityId);
     if (!activity || !child.section_id || activity.section_id !== child.section_id) {
       throw new LearningActivityNotFoundError('Learning activity not found for this child.');
@@ -1152,6 +1165,7 @@ export class LearningActivitiesService {
     userId: string;
     fileId: string;
     childId?: string;
+    userEmail?: string | null;
   }) {
     const file = await LearningActivitiesRepository.getSubmissionFileForDownload(
       params.orgId,
@@ -1179,7 +1193,12 @@ export class LearningActivitiesService {
       if (!params.childId) {
         throw new LearningActivityForbiddenError('Child identifier is required.');
       }
-      const child = await this.requireLinkedChild(params.orgId, params.userId, params.childId);
+      const child = await this.requireLinkedChild(
+        params.orgId,
+        params.userId,
+        params.childId,
+        params.userEmail,
+      );
       if (file.student_id !== child.student_id) {
         throw new LearningActivityForbiddenError(
           'Forbidden: File does not belong to the linked child.',

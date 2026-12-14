@@ -11,6 +11,11 @@ router.use(ParentPortalPolicy.requireParentRole());
 router.get('/dashboard/overview', ParentPortalController.getDashboardOverview);
 router.get('/children', ParentPortalController.listChildren);
 router.get('/children/:childId', ParentPortalController.getChildProfile);
+router.get('/children/:childId/academic-context', ParentPortalController.getStudentAcademicContext);
+router.get(
+  '/students/:studentId/academic-context',
+  ParentPortalController.getStudentAcademicContext,
+);
 router.get('/children/:childId/timetable/today', ParentPortalController.getChildTodayTimetable);
 router.get('/children/:childId/timetable/weekly', ParentPortalController.getChildWeeklyTimetable);
 router.get('/children/:childId/subjects', ParentPortalController.getChildSubjects);

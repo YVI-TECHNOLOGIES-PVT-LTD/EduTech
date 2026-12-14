@@ -88,6 +88,7 @@ export const ParentDashboard: React.FC = () => {
   const {
     data: overview,
     isLoading,
+    isFetching,
     isError,
     refetch,
   } = useGetParentDashboardOverviewQuery(requestedChildId, {
@@ -155,7 +156,13 @@ export const ParentDashboard: React.FC = () => {
     }
   };
 
-  if (isLoading) {
+  const isSwitchingChild = Boolean(
+    requestedChildId &&
+    overview?.selected_child_id &&
+    overview.selected_child_id !== requestedChildId,
+  );
+
+  if (isLoading || (isFetching && isSwitchingChild)) {
     return (
       <PageContainer data-testid="parent-dashboard-page">
         <ParentLoadingSkeleton cards={3} />
@@ -192,9 +199,14 @@ export const ParentDashboard: React.FC = () => {
                     {overview.organization.org_name}
                   </span>
                 )}
-                {overview.current_academic_year?.academic_year_name && (
+                {(selectedAcademic?.child.current_enrollment?.academic_year_name ||
+                  overview.student_academic_context?.academic_year_name ||
+                  overview.current_academic_year?.academic_year_name) && (
                   <Badge variant="info" className="text-[10px] font-bold">
-                    AY {overview.current_academic_year.academic_year_name}
+                    AY{' '}
+                    {selectedAcademic?.child.current_enrollment?.academic_year_name ||
+                      overview.student_academic_context?.academic_year_name ||
+                      overview.current_academic_year?.academic_year_name}
                   </Badge>
                 )}
                 {overview.organization?.board_affiliation && (
@@ -389,8 +401,7 @@ export const ParentDashboard: React.FC = () => {
                       <span className="text-muted-foreground">Academic Year</span>
                       <span className="font-bold text-foreground">
                         {selectedAcademic.child.current_enrollment?.academic_year_name ||
-                          overview.current_academic_year?.academic_year_name ||
-                          'N/A'}
+                          'No Active Enrollment'}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">

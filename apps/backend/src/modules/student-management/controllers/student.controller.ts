@@ -134,7 +134,17 @@ export class StudentController {
         });
       }
 
-      const result = await StudentService.searchStudents(parsed.data);
+      const user = req.context?.user;
+      const orgId =
+        parsed.data.org_id ||
+        (req as any).tenantOrgId ||
+        user?.org_id ||
+        user?.school_id ||
+        undefined;
+      const result = await StudentService.searchStudents({
+        ...parsed.data,
+        ...(orgId ? { org_id: orgId } : {}),
+      });
       return res.json(result);
     } catch (error: any) {
       return res.status(500).json({ error: error.message || 'Internal server error' });

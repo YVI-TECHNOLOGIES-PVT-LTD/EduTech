@@ -4,6 +4,7 @@ import { AdmissionRepository } from '../repositories/admission.repository';
 import { ApplicationNotFoundError, ApplicationValidationError } from '../errors/admission.errors';
 import { AdmissionOnboardingWorkflowService } from './admission-onboarding-workflow.service';
 import { StudentLedgerService } from '../../fees/services/StudentLedgerService';
+import { AdmissionScholarshipSyncService } from '../../fees/services/AdmissionScholarshipSyncService';
 import { logger } from '../../../utils/logger';
 
 export type OnboardingLifecycleStatus = 'locked' | 'in_progress' | 'submitted' | 'completed';
@@ -460,17 +461,34 @@ export class StudentOnboardingWorkflowService {
             { maxWait: 15000, timeout: 30000 },
           );
 
-    // 2. Align provisional enrollment AYG if fee structure was chosen for another AYG without prior fee assignment
+    // 2. Align provisional enrollment AYG (and its section_id) if fee structure was chosen for another AYG without prior fee assignment
     if (
       !existingFeeAssignment &&
       q1Breakdown.academic_year_grade_id &&
       txResult.enrollment.academic_year_grade_id !== q1Breakdown.academic_year_grade_id &&
       (txResult.enrollment.remarks || '').includes('[CONFIRMATION_STATUS:provisional]')
     ) {
+      const targetSections = await prisma.sections.findMany({
+        where: { academic_year_grade_id: q1Breakdown.academic_year_grade_id, is_active: true },
+        orderBy: { section_name: 'asc' },
+        include: {
+          _count: { select: { student_enrollments: { where: { status: 'active' } } } },
+        },
+      });
+      const currentSecName = txResult.enrollment.sections?.section_name?.trim().toLowerCase();
+      const alignedSection =
+        (currentSecName
+          ? targetSections.find((s) => s.section_name.trim().toLowerCase() === currentSecName)
+          : undefined) ||
+        targetSections.find((s) => s._count.student_enrollments < (s.capacity ?? 40)) ||
+        targetSections[0] ||
+        null;
+
       txResult.enrollment = await prisma.student_enrollments.update({
         where: { enrollment_id: txResult.enrollment.enrollment_id },
         data: {
           academic_year_grade_id: q1Breakdown.academic_year_grade_id,
+          section_id: alignedSection?.section_id || null,
           updated_at: new Date(),
           updated_by: authorUuid || undefined,
         },
@@ -495,6 +513,22 @@ export class StudentOnboardingWorkflowService {
           });
 
     const assignmentId = assignmentResult.student_fee_assignment_id;
+
+    // 3a. Sync approved admission scholarship into Finance scholarship_concessions (idempotent)
+    if (typeof (prisma as any).scholarship_concessions?.findFirst === 'function') {
+      await AdmissionScholarshipSyncService.syncForStudent(
+        app.org_id,
+        txResult.student.student_id,
+        authorUuid,
+        app.academic_year_id,
+      ).catch((syncErr: any) => {
+        logger.warn('[StudentOnboardingWorkflow] Admission scholarship sync notice:', {
+          applicationId,
+          studentId: txResult.student.student_id,
+          error: syncErr?.message,
+        });
+      });
+    }
 
     // 3. Resolve Term-1 dues & apply approved scholarship/concession reduction if any
     const charges = await prisma.student_charges.findMany({

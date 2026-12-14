@@ -1123,7 +1123,9 @@ export class LearningActivitiesRepository {
     orgId: string,
     parentUserId: string,
     childStudentId: string,
+    parentEmail?: string | null,
   ): Promise<StudentContextRow | null> {
+    const normalizedEmail = parentEmail?.trim() || null;
     const rows = await prisma.$queryRaw<any[]>`
       SELECT
         st.student_id,
@@ -1155,9 +1157,19 @@ export class LearningActivitiesRepository {
       LEFT JOIN public.grades gr ON gr.grade_id = ayg.grade_id
       LEFT JOIN public.academic_years ay ON ay.academic_year_id = ayg.academic_year_id
       WHERE p.org_id = ${orgId}::uuid
-        AND p.user_id = ${parentUserId}::uuid
+        AND (
+          p.user_id = ${parentUserId}::uuid
+          OR (
+            p.user_id IS NULL
+            AND ${normalizedEmail}::text IS NOT NULL
+            AND LOWER(COALESCE(p.email, '')) = LOWER(${normalizedEmail}::text)
+          )
+        )
         AND st.student_id = ${childStudentId}::uuid
-      ORDER BY se.enrollment_date DESC NULLS LAST
+      ORDER BY
+        CASE WHEN ay.status::text IN ('teaching', 'open') THEN 0 ELSE 1 END ASC,
+        se.enrollment_date DESC NULLS LAST,
+        se.created_at DESC NULLS LAST
       LIMIT 1
     `;
     return rows[0] || null;

@@ -1192,13 +1192,6 @@ export const ROUTE_REGISTRY: RouteConfig[] = [
     guardType: 'front_office',
   },
   {
-    path: 'admissions/reports',
-    element: <WorkspaceDashboard />,
-    layout: 'admission_workspace',
-    permission: 'admission.review',
-    guardType: 'front_office',
-  },
-  {
     path: 'admissions/settings',
     element: <WorkspaceDashboard />,
     layout: 'admission_workspace',

@@ -7,7 +7,11 @@ import { StudentSummaryDto } from '../dto/response/student-summary.dto';
 
 export class StudentMapper {
   static toResponseDto(record: any, photoUrl?: string | null): StudentResponseDto {
-    const studentFullName = [record.first_name, record.last_name].filter(Boolean).join(' ');
+    const firstName =
+      record.first_name || record.admissions_applications?.leads?.student_first_name || '';
+    const lastName =
+      record.last_name || record.admissions_applications?.leads?.student_last_name || null;
+    const studentFullName = [firstName, lastName].filter(Boolean).join(' ');
 
     const enrollments: EnrollmentResponseDto[] = (record.student_enrollments || []).map(
       (e: any) => ({
@@ -22,6 +26,7 @@ export class StudentMapper {
         status: e.status,
         remarks: e.remarks || null,
         section_name: e.sections?.section_name || null,
+        grade_name: e.academic_year_grades?.grades?.grade_name || null,
       }),
     );
 
@@ -29,10 +34,12 @@ export class StudentMapper {
       parent_id: sp.parent_id,
       relationship: sp.relationship,
       is_primary_contact: Boolean(sp.is_primary_contact),
-      parent_first_name: sp.parents?.users_parents_user_idTousers?.first_name || null,
-      parent_last_name: sp.parents?.users_parents_user_idTousers?.last_name || null,
-      parent_phone: sp.parents?.users_parents_user_idTousers?.phone || null,
-      parent_email: sp.parents?.users_parents_user_idTousers?.email || null,
+      parent_first_name:
+        sp.parents?.first_name || sp.parents?.users_parents_user_idTousers?.first_name || null,
+      parent_last_name:
+        sp.parents?.last_name || sp.parents?.users_parents_user_idTousers?.last_name || null,
+      parent_phone: sp.parents?.phone || sp.parents?.users_parents_user_idTousers?.phone || null,
+      parent_email: sp.parents?.email || sp.parents?.users_parents_user_idTousers?.email || null,
     }));
 
     const resolvedPhoto = photoUrl || record.photo_url || record.avatar_url || null;
@@ -44,9 +51,21 @@ export class StudentMapper {
       application_id: record.application_id,
       user_id: record.user_id || null,
       admission_no: record.admission_no,
-      first_name: record.first_name,
-      last_name: record.last_name || null,
-      student_name: studentFullName || record.first_name,
+      application_number: record.admissions_applications?.application_number || null,
+      first_name: firstName || record.first_name,
+      last_name: lastName,
+      student_name: studentFullName || firstName || record.first_name,
+      email:
+        record.email ||
+        parents[0]?.parent_email ||
+        record.admissions_applications?.leads?.contact_email ||
+        null,
+      phone:
+        record.phone ||
+        parents[0]?.parent_phone ||
+        record.admissions_applications?.leads?.contact_phone ||
+        null,
+      address: record.address || record.admissions_applications?.previous_school_address || null,
       dob: record.dob ? new Date(record.dob).toISOString() : null,
       gender: record.gender || null,
       nationality: record.nationality || null,

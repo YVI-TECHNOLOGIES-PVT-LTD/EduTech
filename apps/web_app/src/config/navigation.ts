@@ -688,12 +688,6 @@ export const ADMIN_NAVIGATION: NavigationGroup[] = [
             url: '/app/admissions/enrollment',
             icon: UserPlus,
           },
-          {
-            id: 'adm_adm_reports',
-            title: 'Admissions Intelligence',
-            url: '/app/admissions/reports',
-            icon: BarChart3,
-          },
         ],
       },
     ],

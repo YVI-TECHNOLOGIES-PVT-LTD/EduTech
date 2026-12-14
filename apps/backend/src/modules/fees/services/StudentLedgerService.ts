@@ -297,16 +297,34 @@ export class StudentLedgerService {
       },
     });
 
-    // 4. Query Scholarship Concessions
-    const concessions = await prisma.scholarship_concessions.findMany({
-      where: {
-        student_id: safeStudentId,
-        ...(ayg ? { academic_year_id: ayg.academic_year_id } : {}),
-      },
-      include: {
-        installment_plan_terms: true,
-      },
-    });
+    // 4. Query Scholarship Concessions + Admission Decision fallback check
+    const [concessions, admissionApp] = await Promise.all([
+      prisma.scholarship_concessions.findMany({
+        where: {
+          student_id: safeStudentId,
+          ...(ayg ? { academic_year_id: ayg.academic_year_id } : {}),
+        },
+        include: {
+          installment_plan_terms: true,
+        },
+      }),
+      student.application_id
+        ? prisma.admissions_applications.findUnique({
+            where: { application_id: student.application_id },
+            select: {
+              application_number: true,
+              academic_year_id: true,
+              admission_decisions: {
+                select: {
+                  decision_status: true,
+                  scholarship_percentage: true,
+                  decision_date: true,
+                },
+              },
+            },
+          })
+        : Promise.resolve(null),
+    ]);
 
     // 5. Centralized Financial Calculations using Decimal rounding
     let totalAssessedAmount = 0;
@@ -314,6 +332,8 @@ export class StudentLedgerService {
     let totalDueAmount = 0;
     let totalOverdueAmount = 0;
     let totalAllocatedPaymentAmount = 0;
+    let actualAllocatedPaymentAmount = 0;
+    let scholarshipAdjustmentAllocated = 0;
 
     const todayStr = new Date().toISOString().split('T')[0];
 
@@ -328,17 +348,29 @@ export class StudentLedgerService {
           const dueAmt = Number(due.amount_due.toString());
           totalDueAmount = this.roundMoney(totalDueAmount + dueAmt);
 
-          // Calculate allocations strictly from successful transactions
+          // Calculate allocations strictly from successful transactions, separating scholarship adjustments
           let dueAllocated = 0;
+          let dueActualPaid = 0;
+          let dueSchAdj = 0;
           for (const alloc of due.payment_allocations) {
             if (alloc.payment_transactions.status === 'success') {
-              dueAllocated = this.roundMoney(
-                dueAllocated + Number(alloc.allocated_amount.toString()),
-              );
+              const allocAmt = Number(alloc.allocated_amount.toString());
+              dueAllocated = this.roundMoney(dueAllocated + allocAmt);
+              if (alloc.payment_transactions.gateway_name === 'SCHOLARSHIP_ADJUSTMENT') {
+                dueSchAdj = this.roundMoney(dueSchAdj + allocAmt);
+              } else {
+                dueActualPaid = this.roundMoney(dueActualPaid + allocAmt);
+              }
             }
           }
 
           totalAllocatedPaymentAmount = this.roundMoney(totalAllocatedPaymentAmount + dueAllocated);
+          actualAllocatedPaymentAmount = this.roundMoney(
+            actualAllocatedPaymentAmount + dueActualPaid,
+          );
+          scholarshipAdjustmentAllocated = this.roundMoney(
+            scholarshipAdjustmentAllocated + dueSchAdj,
+          );
 
           const outstandingForDue = Math.max(0, this.roundMoney(dueAmt - dueAllocated));
           const dueDateStr = due.due_date.toISOString().split('T')[0];
@@ -358,11 +390,11 @@ export class StudentLedgerService {
       }
     }
 
-    // Calculate total transactions & unallocated payments
+    // Calculate total transactions & unallocated payments (excluding SCHOLARSHIP_ADJUSTMENT)
     let totalSuccessfulTransactionsAmount = 0;
     for (const order of paymentOrders) {
       for (const tx of order.payment_transactions) {
-        if (tx.status === 'success') {
+        if (tx.status === 'success' && tx.gateway_name !== 'SCHOLARSHIP_ADJUSTMENT') {
           totalSuccessfulTransactionsAmount = this.roundMoney(
             totalSuccessfulTransactionsAmount + Number(tx.amount.toString()),
           );
@@ -372,7 +404,7 @@ export class StudentLedgerService {
 
     const unallocatedPaymentsAmount = Math.max(
       0,
-      this.roundMoney(totalSuccessfulTransactionsAmount - totalAllocatedPaymentAmount),
+      this.roundMoney(totalSuccessfulTransactionsAmount - actualAllocatedPaymentAmount),
     );
 
     // Concession summary
@@ -387,10 +419,39 @@ export class StudentLedgerService {
       }
     }
 
-    // Outstanding Balance Rule:
-    // If assessed charges exist, outstanding = assessed charges - valid allocated payments
-    // If no assessed charges exist, but assignment exists: unbilled
     const hasAssessedCharges = charges.filter((c: any) => c.status === 'active').length > 0;
+    const chargeReductionDiscount =
+      approvedConcessionsCount > 0 && assignedStructureAmount > totalAssessedAmount
+        ? this.roundMoney(assignedStructureAmount - totalAssessedAmount)
+        : 0;
+    const scholarshipDiscountAmount = this.roundMoney(
+      chargeReductionDiscount + scholarshipAdjustmentAllocated,
+    );
+    const totalOriginalFeeAmount =
+      assignedStructureAmount > 0
+        ? assignedStructureAmount
+        : this.roundMoney(totalAssessedAmount + chargeReductionDiscount);
+    const netPayableAmount = Math.max(
+      0,
+      this.roundMoney(totalOriginalFeeAmount - scholarshipDiscountAmount),
+    );
+
+    const admissionDecision = admissionApp?.admission_decisions;
+    const admissionSchPct = Number(admissionDecision?.scholarship_percentage || 0);
+    const pendingAdmissionScholarship =
+      approvedConcessionsCount === 0 &&
+      admissionDecision?.decision_status === 'approved' &&
+      admissionSchPct > 0
+        ? {
+            application_number: admissionApp?.application_number || null,
+            scholarship_percentage: admissionSchPct,
+            decision_status: admissionDecision.decision_status,
+            decision_date: admissionDecision.decision_date,
+          }
+        : null;
+
+    // Outstanding Balance Rule:
+    // If assessed charges exist, outstanding = assessed charges - valid allocated payments (incl. scholarship credits)
     const outstandingBalance = hasAssessedCharges
       ? Math.max(0, this.roundMoney(totalAssessedAmount - totalAllocatedPaymentAmount))
       : 0;
@@ -439,14 +500,30 @@ export class StudentLedgerService {
       summary: {
         currency: 'INR',
         total_assigned_structure_amount: assignedStructureAmount,
+        total_original_fee_amount: totalOriginalFeeAmount,
         total_assessed_amount: totalAssessedAmount,
-        total_paid_amount: totalAllocatedPaymentAmount,
+        scholarship_discount_amount: scholarshipDiscountAmount,
+        scholarship_percentage: totalApprovedConcessionPct,
+        net_payable_amount: netPayableAmount,
+        total_paid_amount: actualAllocatedPaymentAmount,
         total_transactions_amount: totalSuccessfulTransactionsAmount,
         unallocated_payments_amount: unallocatedPaymentsAmount,
         outstanding_balance: outstandingBalance,
         overdue_balance: totalOverdueAmount,
         waived_charges_amount: totalWaivedChargesAmount,
         concessions_count: approvedConcessionsCount,
+        concessions: concessions.map((c: any) => ({
+          scholarship_concession_id: c.scholarship_concession_id,
+          concession_name: c.concession_name,
+          scholarship_type: c.scholarship_type,
+          percentage: Number(
+            c.applied_percentage || c.approved_percentage || c.concession_percentage || 0,
+          ),
+          status: c.status,
+          scope: c.scope,
+          applied_at: c.applied_at,
+        })),
+        pending_admission_scholarship: pendingAdmissionScholarship,
         has_assessed_charges: hasAssessedCharges,
         has_assigned_structure: !!assignment,
         reliability_notes: reliabilityNotes,
@@ -898,16 +975,19 @@ export class StudentLedgerService {
       }
     }
 
-    // 3. Payments (Credits)
+    // 3. Payments & Scholarship Adjustments (Credits)
     for (const ord of student.payment_orders) {
       for (const tx of ord.payment_transactions) {
+        const isScholarshipAdj = tx.gateway_name === 'SCHOLARSHIP_ADJUSTMENT';
         events.push({
           event_id: tx.payment_transaction_id,
           timestamp: tx.transaction_date || tx.created_at,
-          type: 'PAYMENT_RECEIVED',
-          category: 'CREDIT',
+          type: isScholarshipAdj ? 'SCHOLARSHIP_ADJUSTMENT' : 'PAYMENT_RECEIVED',
+          category: isScholarshipAdj ? 'ADJUSTMENT' : 'CREDIT',
           reference: tx.gateway_transaction_id || ord.order_reference,
-          description: `Payment via ${tx.payment_method.toUpperCase()} (${tx.status})`,
+          description: isScholarshipAdj
+            ? `Scholarship Concession Credit (${ord.order_reference})`
+            : `Payment via ${tx.payment_method.toUpperCase()} (${tx.status})`,
           debit_amount: 0,
           credit_amount: tx.status === 'success' ? Number(tx.amount.toString()) : 0,
           status: tx.status,

@@ -75,12 +75,33 @@ function formatDateIso(date: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+export interface StudentAcademicContext {
+  student_id: string;
+  org_id: string;
+  has_active_enrollment: boolean;
+  has_multiple_active_enrollments: boolean;
+  enrollment_id: string | null;
+  enrollment_status: string | null;
+  academic_year_id: string | null;
+  academic_year_name: string | null;
+  academic_year_status: string | null;
+  academic_year_grade_id: string | null;
+  grade_id: string | null;
+  grade_name: string | null;
+  section_id: string | null;
+  section_name: string | null;
+}
+
 export function selectChildCurrentEnrollment(
   enrollments: RawChildEnrollment[],
 ): RawChildEnrollment | null {
   if (!enrollments || enrollments.length === 0) return null;
-  // Query already orders by active status, current year, enrollment_date DESC, created_at DESC
-  return enrollments[0];
+  const activeEnrollments = enrollments.filter(
+    (e) => (e.enrollment_status || '').toLowerCase() === 'active',
+  );
+  if (activeEnrollments.length === 0) return null;
+  // Query already orders by active status, teaching/open academic year, enrollment_date DESC, created_at DESC
+  return activeEnrollments[0];
 }
 
 export function formatClassroomLabel(entry: RawTimetableEntryRow): string | null {
@@ -98,9 +119,13 @@ export function buildDayScheduleSlots(
   options: { currentWeekday: number; currentTimeHHMM: string },
 ): TimetableSlotDto[] {
   const entryByPeriodId = new Map<string, RawTimetableEntryRow>();
+  const entryByPeriodNumber = new Map<number, RawTimetableEntryRow>();
   for (const e of dayEntries) {
     if (!entryByPeriodId.has(e.bell_schedule_period_id)) {
       entryByPeriodId.set(e.bell_schedule_period_id, e);
+    }
+    if (!entryByPeriodNumber.has(Number(e.period_number))) {
+      entryByPeriodNumber.set(Number(e.period_number), e);
     }
   }
 
@@ -128,8 +153,11 @@ export function buildDayScheduleSlots(
 
   if (bellPeriods.length > 0) {
     return bellPeriods.map((bp) => {
-      const entry = entryByPeriodId.get(bp.bell_schedule_period_id) || null;
       const isBreak = bp.period_type !== 'teaching';
+      const entry =
+        entryByPeriodId.get(bp.bell_schedule_period_id) ||
+        (!isBreak ? entryByPeriodNumber.get(Number(bp.period_number)) : undefined) ||
+        null;
       const coTeachers = entry
         ? (coTeachersBySlotKey.get(entry.academic_year_grade_subject_id) || []).filter(
             (name) => name !== entry.teacher_name,
@@ -264,6 +292,84 @@ export class ParentPortalService {
       currentEnrollment: selectChildCurrentEnrollment(child.enrollments),
       photoUrl,
     };
+  }
+
+  static buildStudentAcademicContext(
+    studentId: string,
+    orgId: string,
+    enrollments: RawChildEnrollment[],
+    currentEnrollment: {
+      enrollment_id: string;
+      enrollment_status: string;
+      academic_year_id: string;
+      academic_year_name: string;
+      academic_year_status?: string | null;
+      academic_year_grade_id: string;
+      grade_id: string;
+      grade_name: string;
+      section_id: string | null;
+      section_name: string | null;
+    } | null,
+  ): StudentAcademicContext {
+    const activeCount = (enrollments || []).filter(
+      (e) => (e.enrollment_status || '').toLowerCase() === 'active',
+    ).length;
+
+    if (!currentEnrollment) {
+      return {
+        student_id: studentId,
+        org_id: orgId,
+        has_active_enrollment: false,
+        has_multiple_active_enrollments: false,
+        enrollment_id: null,
+        enrollment_status: null,
+        academic_year_id: null,
+        academic_year_name: null,
+        academic_year_status: null,
+        academic_year_grade_id: null,
+        grade_id: null,
+        grade_name: null,
+        section_id: null,
+        section_name: null,
+      };
+    }
+
+    return {
+      student_id: studentId,
+      org_id: orgId,
+      has_active_enrollment: true,
+      has_multiple_active_enrollments: activeCount > 1,
+      enrollment_id: currentEnrollment.enrollment_id,
+      enrollment_status: currentEnrollment.enrollment_status,
+      academic_year_id: currentEnrollment.academic_year_id,
+      academic_year_name: currentEnrollment.academic_year_name,
+      academic_year_status: currentEnrollment.academic_year_status || null,
+      academic_year_grade_id: currentEnrollment.academic_year_grade_id,
+      grade_id: currentEnrollment.grade_id,
+      grade_name: currentEnrollment.grade_name,
+      section_id: currentEnrollment.section_id || null,
+      section_name: currentEnrollment.section_name || null,
+    };
+  }
+
+  static async getStudentAcademicContext(
+    orgId: string,
+    userId: string,
+    userEmail: string | null | undefined,
+    childId: string,
+  ): Promise<StudentAcademicContext> {
+    const { child, currentEnrollment } = await this.assertAndResolveChild(
+      orgId,
+      userId,
+      userEmail,
+      childId,
+    );
+    return this.buildStudentAcademicContext(
+      child.student_id,
+      orgId,
+      child.enrollments,
+      currentEnrollment,
+    );
   }
 
   /**
@@ -1215,7 +1321,7 @@ export class ParentPortalService {
         })
         .catch(() => 0),
     ]);
-    const { organization, current_academic_year, children } = childrenOverview;
+    const { organization, children } = childrenOverview;
 
     const selectedChild =
       (requestedChildId ? children.find((c) => c.student_id === requestedChildId) : undefined) ||
@@ -1225,7 +1331,8 @@ export class ParentPortalService {
     if (!selectedChild) {
       return {
         organization,
-        current_academic_year,
+        current_academic_year: null,
+        student_academic_context: null,
         children: [],
         selected_child_id: null,
         summary: {
@@ -1254,6 +1361,29 @@ export class ParentPortalService {
     const currentWeekday = getIsoWeekday(now);
     const currentTimeHHMM = formatTimeHHMM(now);
     const enr = selectedChild.current_enrollment;
+    const enrHistoryRow = (selectedChild.enrollment_history || []).find(
+      (h) => h.enrollment_id === enr?.enrollment_id,
+    );
+    const effectiveAcademicYear = enr
+      ? {
+          academic_year_id: enr.academic_year_id,
+          academic_year_name: enr.academic_year_name,
+          status: enrHistoryRow?.academic_year_status || 'active',
+          start_date: null,
+          end_date: null,
+        }
+      : null;
+    const studentAcademicContext = this.buildStudentAcademicContext(
+      selectedChild.student_id,
+      orgId,
+      selectedChild.enrollment_history || [],
+      enr
+        ? {
+            ...enr,
+            academic_year_status: enrHistoryRow?.academic_year_status || null,
+          }
+        : null,
+    );
     const boardAffiliation =
       selectedChild.board_affiliation || organization?.board_affiliation || null;
 
@@ -1358,7 +1488,8 @@ export class ParentPortalService {
 
     return {
       organization,
-      current_academic_year,
+      current_academic_year: effectiveAcademicYear,
+      student_academic_context: studentAcademicContext,
       children,
       selected_child_id: selectedChild.student_id,
       summary: {

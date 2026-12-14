@@ -88,7 +88,11 @@ export interface LedgerSummaryData {
   summary: {
     currency: string;
     total_assigned_structure_amount: number;
+    total_original_fee_amount?: number;
     total_assessed_amount: number;
+    scholarship_discount_amount?: number;
+    scholarship_percentage?: number;
+    net_payable_amount?: number;
     total_paid_amount: number;
     total_transactions_amount: number;
     unallocated_payments_amount: number;
@@ -96,6 +100,11 @@ export interface LedgerSummaryData {
     overdue_balance: number;
     waived_charges_amount: number;
     concessions_count: number;
+    pending_admission_scholarship?: {
+      application_number: string | null;
+      scholarship_percentage: number;
+      decision_status: string;
+    } | null;
     has_assessed_charges: boolean;
     has_assigned_structure: boolean;
     reliability_notes: string[];
@@ -108,6 +117,7 @@ export const AdminFeeLedger: React.FC = () => {
     'OVERVIEW' | 'ASSESSMENTS' | 'PAYMENTS' | 'DUES' | 'TIMELINE' | 'CONCESSIONS'
   >('OVERVIEW');
   const [studentConcessions, setStudentConcessions] = useState<any[]>([]);
+  const [reconcilingScholarship, setReconcilingScholarship] = useState(false);
 
   // Academic Years
   const [academicYears, setAcademicYears] = useState<any[]>([]);
@@ -746,18 +756,82 @@ export const AdminFeeLedger: React.FC = () => {
                   </div>
                 )}
 
+                {/* Pending Admission Scholarship Reconciliation Banner */}
+                {ledgerSummary.summary.pending_admission_scholarship && (
+                  <div className="p-4 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5 text-xs">
+                      <Award className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-bold text-indigo-900 dark:text-indigo-200">
+                          Approved Admission Scholarship Pending Ledger Sync (
+                          {
+                            ledgerSummary.summary.pending_admission_scholarship
+                              .scholarship_percentage
+                          }
+                          %)
+                        </p>
+                        <p className="text-indigo-700 dark:text-indigo-300 mt-0.5">
+                          Application{' '}
+                          {ledgerSummary.summary.pending_admission_scholarship.application_number ||
+                            'Record'}{' '}
+                          has an approved scholarship not yet posted to Finance concessions.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={reconcilingScholarship}
+                      onClick={async () => {
+                        if (!selectedStudent) return;
+                        setReconcilingScholarship(true);
+                        try {
+                          await apiClient.post(
+                            `/fees/scholarships/reconcile/student/${selectedStudent.student_id}`,
+                          );
+                          toast.success('Admission scholarship synced to Finance Fee Ledger.');
+                          // Reload full student ledger and concessions immediately
+                          await loadStudentLedger(selectedStudent);
+                        } catch (err: any) {
+                          toast.error(
+                            err?.response?.data?.message ||
+                              'Failed to reconcile admission scholarship.',
+                          );
+                        } finally {
+                          setReconcilingScholarship(false);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0 disabled:opacity-50"
+                    >
+                      {reconcilingScholarship ? 'Syncing...' : 'Reconcile Scholarship'}
+                    </button>
+                  </div>
+                )}
+
                 {/* 3. Ledger Summary KPI Cards */}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                   {/* Assessed Obligations */}
                   <div className="p-5 rounded-3xl bg-white/70 dark:bg-slate-900/70 border border-slate-200/80 dark:border-white/10 shadow-sm space-y-1">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Assessed Billed
+                      Net Payable / Billed
                     </span>
                     <p className="text-xl md:text-2xl font-black text-slate-900 dark:text-white">
-                      {formatMoney(ledgerSummary.summary.total_assessed_amount)}
+                      {formatMoney(
+                        ledgerSummary.summary.net_payable_amount ??
+                          ledgerSummary.summary.total_assessed_amount,
+                      )}
                     </p>
                     <p className="text-[10px] text-slate-400 dark:text-slate-500">
-                      Assigned: {formatMoney(ledgerSummary.summary.total_assigned_structure_amount)}
+                      Original:{' '}
+                      {formatMoney(
+                        ledgerSummary.summary.total_original_fee_amount ??
+                          ledgerSummary.summary.total_assigned_structure_amount,
+                      )}
+                      {(ledgerSummary.summary.scholarship_discount_amount || 0) > 0 && (
+                        <span className="text-emerald-600 font-semibold ml-1">
+                          · Scholarship -
+                          {formatMoney(ledgerSummary.summary.scholarship_discount_amount || 0)}
+                        </span>
+                      )}
                     </p>
                   </div>
 
@@ -1379,6 +1453,7 @@ export const AdminFeeLedger: React.FC = () => {
                               <th className="pb-3">Concession / Award</th>
                               <th className="pb-3">Type</th>
                               <th className="pb-3">Award %</th>
+                              <th className="pb-3">Amount</th>
                               <th className="pb-3">Scope</th>
                               <th className="pb-3">Status</th>
                               <th className="pb-3">Recommended By</th>
@@ -1387,58 +1462,94 @@ export const AdminFeeLedger: React.FC = () => {
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100 dark:divide-white/5">
-                            {studentConcessions.map((c: any) => (
-                              <tr
-                                key={c.scholarship_concession_id}
-                                className="hover:bg-slate-50 dark:hover:bg-slate-800/30"
-                              >
-                                <td className="py-3">
-                                  <div className="font-bold text-slate-900 dark:text-white">
-                                    {c.concession_name}
-                                  </div>
-                                  {c.recommendation_reason && (
-                                    <span className="text-[10px] text-slate-400 italic">
-                                      {c.recommendation_reason}
+                            {studentConcessions.map((c: any) => {
+                              const pct = Number(
+                                c.applied_percentage ||
+                                  c.approved_percentage ||
+                                  c.concession_percentage ||
+                                  0,
+                              );
+                              const notesMatch =
+                                typeof c.notes === 'string'
+                                  ? c.notes.match(/Total discount:\s*INR\s*([\d,.]+)/i)
+                                  : null;
+                              const parsedNoteAmt = notesMatch
+                                ? Number(notesMatch[1].replace(/,/g, ''))
+                                : null;
+                              const origFee = Number(
+                                ledgerSummary?.summary?.total_original_fee_amount ??
+                                  ledgerSummary?.summary?.total_assigned_structure_amount ??
+                                  0,
+                              );
+                              const ledgerDisc = Number(
+                                ledgerSummary?.summary?.scholarship_discount_amount || 0,
+                              );
+                              const displayAmt =
+                                parsedNoteAmt !== null && !Number.isNaN(parsedNoteAmt)
+                                  ? parsedNoteAmt
+                                  : studentConcessions.length === 1 && ledgerDisc > 0
+                                    ? ledgerDisc
+                                    : origFee > 0 && pct > 0
+                                      ? (origFee * pct) / 100
+                                      : 0;
+                              return (
+                                <tr
+                                  key={c.scholarship_concession_id}
+                                  className="hover:bg-slate-50 dark:hover:bg-slate-800/30"
+                                >
+                                  <td className="py-3">
+                                    <div className="font-bold text-slate-900 dark:text-white">
+                                      {c.concession_name}
+                                    </div>
+                                    {c.recommendation_reason && (
+                                      <span className="text-[10px] text-slate-400 italic">
+                                        {c.recommendation_reason}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-3">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                                      {c.scholarship_type}
                                     </span>
-                                  )}
-                                </td>
-                                <td className="py-3">
-                                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                                    {c.scholarship_type}
-                                  </span>
-                                </td>
-                                <td className="py-3 font-black text-emerald-600 text-sm">
-                                  {c.approved_percentage || c.concession_percentage}%
-                                </td>
-                                <td className="py-3 text-slate-600 dark:text-slate-400 capitalize">
-                                  {c.scope?.replace('_', ' ')}
-                                </td>
-                                <td className="py-3">
-                                  <span
-                                    className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                                      c.status === 'applied'
-                                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300'
-                                        : c.status === 'approved'
-                                          ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/80 dark:text-blue-300'
-                                          : c.status === 'rejected'
-                                            ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300'
-                                            : 'bg-amber-100 text-amber-700 dark:bg-amber-950/80 dark:text-amber-300'
-                                    }`}
-                                  >
-                                    {c.status}
-                                  </span>
-                                </td>
-                                <td className="py-3 text-slate-600 dark:text-slate-400">
-                                  {c.recommended_by ? c.recommended_by.slice(0, 8) : 'System'}
-                                </td>
-                                <td className="py-3 text-slate-600 dark:text-slate-400">
-                                  {c.approved_by ? c.approved_by.slice(0, 8) : '—'}
-                                </td>
-                                <td className="py-3 text-slate-500">
-                                  {c.applied_at ? new Date(c.applied_at).toLocaleDateString() : '—'}
-                                </td>
-                              </tr>
-                            ))}
+                                  </td>
+                                  <td className="py-3 font-black text-emerald-600 text-sm">
+                                    {pct}%
+                                  </td>
+                                  <td className="py-3 font-bold text-emerald-700 dark:text-emerald-400">
+                                    {displayAmt > 0 ? `-${formatMoney(displayAmt)}` : '—'}
+                                  </td>
+                                  <td className="py-3 text-slate-600 dark:text-slate-400 capitalize">
+                                    {c.scope?.replace('_', ' ')}
+                                  </td>
+                                  <td className="py-3">
+                                    <span
+                                      className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                                        c.status === 'applied'
+                                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300'
+                                          : c.status === 'approved'
+                                            ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/80 dark:text-blue-300'
+                                            : c.status === 'rejected'
+                                              ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300'
+                                              : 'bg-amber-100 text-amber-700 dark:bg-amber-950/80 dark:text-amber-300'
+                                      }`}
+                                    >
+                                      {c.status}
+                                    </span>
+                                  </td>
+                                  <td className="py-3 text-slate-600 dark:text-slate-400">
+                                    {c.recommended_by ? c.recommended_by.slice(0, 8) : 'System'}
+                                  </td>
+                                  <td className="py-3 text-slate-600 dark:text-slate-400">
+                                    {c.approved_by ? c.approved_by.slice(0, 8) : '—'}
+                                  </td>
+                                  <td className="py-3 text-slate-500">
+                                    {c.applied_at
+                                      ? new Date(c.applied_at).toLocaleDateString()
+                                      : '—'}
+                                  </td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>

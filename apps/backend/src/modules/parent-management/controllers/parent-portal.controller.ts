@@ -53,6 +53,22 @@ export class ParentPortalController {
     }
   }
 
+  static async getStudentAcademicContext(req: Request, res: Response) {
+    try {
+      const { orgId, userId, email } = extractParentSessionContext(req);
+      const childId = req.params.childId || req.params.studentId;
+      const data = await ParentPortalService.getStudentAcademicContext(
+        orgId,
+        userId,
+        email,
+        childId,
+      );
+      return res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      return handleControllerError(res, err, 'Failed to resolve student academic context');
+    }
+  }
+
   static async getChildTodayTimetable(req: Request, res: Response) {
     try {
       const { orgId, userId, email } = extractParentSessionContext(req);

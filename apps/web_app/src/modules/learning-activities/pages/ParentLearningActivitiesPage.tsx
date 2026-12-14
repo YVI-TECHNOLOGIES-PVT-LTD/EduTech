@@ -46,6 +46,7 @@ export const ParentLearningActivitiesPage: React.FC = () => {
     data: overview,
     isLoading: overviewLoading,
     isFetching: overviewFetching,
+    isError: isOverviewError,
     refetch: refetchOverview,
   } = useGetParentChildLearningOverviewQuery(selectedChildId || '', {
     skip: !selectedChildId,
@@ -54,6 +55,7 @@ export const ParentLearningActivitiesPage: React.FC = () => {
   const {
     data: activitiesPage,
     isFetching: activitiesFetching,
+    isError: isActivitiesError,
     refetch: refetchActivities,
   } = useGetParentChildLearningActivitiesQuery(
     {
@@ -94,10 +96,18 @@ export const ParentLearningActivitiesPage: React.FC = () => {
     );
   }
 
-  if (isListError) {
+  if (isListError || (selectedChildId && (isOverviewError || isActivitiesError))) {
     return (
       <PageContainer>
-        <ParentErrorState onRetry={refetchList} />
+        <ParentErrorState
+          onRetry={() => {
+            refetchList();
+            if (selectedChildId) {
+              refetchOverview();
+              refetchActivities();
+            }
+          }}
+        />
       </PageContainer>
     );
   }

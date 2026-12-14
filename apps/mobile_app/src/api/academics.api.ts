@@ -341,7 +341,7 @@ export const academicsApi = {
 
         return {
           term: raw.term || 'Current Academic Term',
-          academicYear: raw.academic_year || raw.academicYear || '2026-2027',
+          academicYear: raw.academic_year || raw.academicYear || '',
           overallGrade: raw.overall_grade || raw.overallGrade || 'A',
           gpa: Number(raw.gpa || 3.8),
           attendancePercentage: Number(raw.attendance_percentage || raw.attendancePercentage || 95),

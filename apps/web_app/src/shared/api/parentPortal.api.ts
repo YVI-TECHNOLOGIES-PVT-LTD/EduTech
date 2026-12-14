@@ -297,6 +297,22 @@ export interface ChildCalendarEntryDto {
 export interface ParentDashboardOverviewResponse {
   organization: ParentOrganizationMeta | null;
   current_academic_year: ParentAcademicYearMeta | null;
+  student_academic_context?: {
+    student_id: string;
+    org_id: string;
+    has_active_enrollment: boolean;
+    has_multiple_active_enrollments: boolean;
+    enrollment_id: string | null;
+    enrollment_status: string | null;
+    academic_year_id: string | null;
+    academic_year_name: string | null;
+    academic_year_status: string | null;
+    academic_year_grade_id: string | null;
+    grade_id: string | null;
+    grade_name: string | null;
+    section_id: string | null;
+    section_name: string | null;
+  } | null;
   children: ParentChildDto[];
   selected_child_id: string | null;
   summary: {
@@ -347,7 +363,11 @@ export const parentPortalApi = apiSlice.injectEndpoints({
         params: childId ? { childId } : undefined,
       }),
       transformResponse: (res: any) => unwrapData<ParentDashboardOverviewResponse>(res),
-      providesTags: ['ParentPortal', 'NotificationCount'],
+      providesTags: (_res, _err, childId) => [
+        'ParentPortal',
+        'NotificationCount',
+        { type: 'ParentPortal', id: `OVERVIEW-${childId || 'default'}` },
+      ],
     }),
 
     getParentChildren: builder.query<
