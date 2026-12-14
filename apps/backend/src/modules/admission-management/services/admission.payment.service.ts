@@ -217,7 +217,7 @@ export class AdmissionPaymentService {
     orgId?: string,
     isParentOnly?: boolean,
   ) {
-    const app = await AdmissionRepository.findById(
+    const app = await AdmissionRepository.findSubmissionContextById(
       applicationId,
       orgId,
       isParentOnly ? actorId || undefined : undefined,
@@ -229,13 +229,18 @@ export class AdmissionPaymentService {
     const authoritativeOrgId = app.org_id;
     const authoritativeAcademicYearId = app.academic_year_id;
 
-    // Load authoritative fee configuration
-    const config = await prisma.admission_configurations.findFirst({
-      where: {
-        org_id: authoritativeOrgId,
-        academic_year_id: authoritativeAcademicYearId,
-      },
-    });
+    // Load authoritative fee configuration and existing payment in parallel
+    const [config, existingPayment] = await Promise.all([
+      prisma.admission_configurations.findFirst({
+        where: {
+          org_id: authoritativeOrgId,
+          academic_year_id: authoritativeAcademicYearId,
+        },
+      }),
+      prisma.admission_fee_payments.findUnique({
+        where: { application_id: applicationId },
+      }),
+    ]);
 
     const applicationFee = config?.application_fee
       ? new Prisma.Decimal(config.application_fee)
@@ -244,11 +249,6 @@ export class AdmissionPaymentService {
       ? new Prisma.Decimal(config.processing_fee)
       : new Prisma.Decimal(200);
     const authoritativeTotalFee = applicationFee.plus(processingFee);
-
-    // Check existing payment status
-    const existingPayment = await prisma.admission_fee_payments.findUnique({
-      where: { application_id: applicationId },
-    });
 
     if (
       existingPayment &&

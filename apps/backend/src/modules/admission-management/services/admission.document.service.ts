@@ -1,3 +1,4 @@
+import { performance } from 'perf_hooks';
 import prisma from '../../../lib/prismaClient';
 import { AdmissionDocumentRepository } from '../repositories/admission.document.repository';
 import { AdmissionRepository } from '../repositories/admission.repository';
@@ -54,7 +55,8 @@ export class AdmissionDocumentService {
     orgId?: string,
     isParentOnly?: boolean,
   ) {
-    const app = await AdmissionRepository.findById(
+    const tStart = performance.now();
+    const app = await AdmissionRepository.findSubmissionContextById(
       applicationId,
       orgId,
       isParentOnly ? createdBy || undefined : undefined,
@@ -62,6 +64,7 @@ export class AdmissionDocumentService {
     if (!app) {
       throw new ApplicationNotFoundError(applicationId);
     }
+    const tLookupMs = Math.round(performance.now() - tStart);
 
     // Authoritative organization is strictly derived from the verified application record
     const authoritativeOrgId = app.org_id;
@@ -71,6 +74,7 @@ export class AdmissionDocumentService {
     const isUuid = (str?: string) =>
       !!str && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
 
+    const tDocTypeStart = performance.now();
     let targetDocTypeId = dto.document_type_id;
     const docCode =
       dto.document_code ||
@@ -78,18 +82,31 @@ export class AdmissionDocumentService {
       dto.document_type_code ||
       (targetDocTypeId && !isUuid(targetDocTypeId) ? targetDocTypeId : undefined);
 
+    let oldStoragePath: string | null = null;
+
     if (isUuid(targetDocTypeId)) {
-      // Validate that document_type exists, is active, AND strictly belongs to authoritativeOrgId
-      const docTypeRecord = await prisma.document_types.findFirst({
-        where: {
-          document_type_id: targetDocTypeId,
-          org_id: authoritativeOrgId,
-          is_active: true,
-        },
-      });
+      // Validate document_type and check existing document in parallel
+      const [docTypeRecord, existingDoc] = await Promise.all([
+        prisma.document_types.findFirst({
+          where: {
+            document_type_id: targetDocTypeId,
+            org_id: authoritativeOrgId,
+            is_active: true,
+          },
+          select: { document_type_id: true },
+        }),
+        prisma.admission_documents.findUnique({
+          where: {
+            application_id_document_type_id: {
+              application_id: applicationId,
+              document_type_id: targetDocTypeId!,
+            },
+          },
+          select: { storage_path: true },
+        }),
+      ]);
 
       if (!docTypeRecord) {
-        // Check if document type exists in another organization for security violation logging
         const existsElsewhere = await prisma.document_types.findUnique({
           where: { document_type_id: targetDocTypeId },
           select: { org_id: true, is_active: true },
@@ -107,6 +124,10 @@ export class AdmissionDocumentService {
         throw new ApplicationValidationError(
           `Document type ${targetDocTypeId} not found or inactive for organization ${authoritativeOrgId}`,
         );
+      }
+
+      if (existingDoc) {
+        oldStoragePath = existingDoc.storage_path;
       }
     } else if (docCode) {
       // Name/code lookup scoped strictly to authoritativeOrgId
@@ -146,27 +167,28 @@ export class AdmissionDocumentService {
       }
 
       targetDocTypeId = docTypeRecord.document_type_id;
+
+      const existingDoc = await prisma.admission_documents.findUnique({
+        where: {
+          application_id_document_type_id: {
+            application_id: applicationId,
+            document_type_id: targetDocTypeId,
+          },
+        },
+        select: { storage_path: true },
+      });
+      if (existingDoc) {
+        oldStoragePath = existingDoc.storage_path;
+      }
     } else {
       throw new ApplicationValidationError('Valid document_type_id or document_code is required');
     }
 
     const finalDocTypeId: string = targetDocTypeId!;
-
-    // Capture old storage path if replacing an existing document for this application & document_type
-    let oldStoragePath: string | null = null;
-    const existingDoc = await prisma.admission_documents.findUnique({
-      where: {
-        application_id_document_type_id: {
-          application_id: applicationId,
-          document_type_id: finalDocTypeId,
-        },
-      },
-    });
-    if (existingDoc) {
-      oldStoragePath = existingDoc.storage_path;
-    }
+    const tDocTypeMs = Math.round(performance.now() - tDocTypeStart);
 
     // Handle binary file upload with strictly authoritative application.org_id in storage path
+    const tStorageStart = performance.now();
     if (file) {
       const safeFileName = file.originalname.replace(/[^a-zA-Z0-9.\-_]/g, '_');
       storagePath = `${authoritativeOrgId}/${applicationId}/${documentId}/${safeFileName}`;
@@ -184,11 +206,13 @@ export class AdmissionDocumentService {
         throw new ApplicationValidationError(`Failed to upload document binary: ${err.message}`);
       }
     }
+    const tStorageMs = Math.round(performance.now() - tStorageStart);
 
     if (!storagePath) {
       throw new ApplicationValidationError('File binary or storage_path is required');
     }
 
+    const tDbStart = performance.now();
     let doc: any;
     try {
       doc = await AdmissionDocumentRepository.create(applicationId, createdBy, {
@@ -201,36 +225,44 @@ export class AdmissionDocumentService {
     } catch (dbErr: any) {
       // Compensating Storage Cleanup: If DB insert fails after storage upload, clean up new binary!
       if (file && storagePath) {
-        try {
-          await StorageService.deleteFile(storagePath);
-        } catch (cleanupErr: any) {
+        void StorageService.deleteFile(storagePath).catch((cleanupErr: any) => {
           logger.warn(
             `Failed to clean up newly uploaded storage binary on DB failure: ${cleanupErr.message}`,
           );
-        }
+        });
       }
       throw dbErr;
     }
+    const tDbMs = Math.round(performance.now() - tDbStart);
 
-    // Compensating Storage Cleanup: On successful replacement, clean up old storage object
+    // Non-blocking compensating Storage Cleanup on replacement
     if (oldStoragePath && oldStoragePath !== storagePath) {
-      try {
-        await StorageService.deleteFile(oldStoragePath);
-        logger.info(`Old storage file cleaned up on replacement: ${oldStoragePath}`);
-      } catch (cleanErr: any) {
-        logger.warn(
-          `Failed to clean up old storage file ${oldStoragePath} on replacement: ${cleanErr.message}`,
-        );
-      }
+      void StorageService.deleteFile(oldStoragePath)
+        .then(() => {
+          logger.info(`Old storage file cleaned up on replacement: ${oldStoragePath}`);
+        })
+        .catch((cleanErr: any) => {
+          logger.warn(
+            `Failed to clean up old storage file ${oldStoragePath} on replacement: ${cleanErr.message}`,
+          );
+        });
     }
 
     logger.info(
       `Document uploaded successfully for application ${applicationId}: ${doc.document_id}`,
       {
         applicationId,
+        orgId: authoritativeOrgId,
         documentId: doc.document_id,
         storagePath,
         createdBy,
+        timingMs: {
+          lookup: tLookupMs,
+          docType: tDocTypeMs,
+          storageUpload: tStorageMs,
+          dbUpsert: tDbMs,
+          total: Math.round(performance.now() - tStart),
+        },
       },
     );
 
