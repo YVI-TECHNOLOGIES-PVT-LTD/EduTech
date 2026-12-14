@@ -525,12 +525,15 @@ export class PaymentCollectionService {
     if (!orgId) throw new Error('Tenant organization ID is required');
     const safeOrgId = toSafeUuid(orgId) || orgId;
     const studentIdRaw = payload.studentId || payload.student_id;
-    const rawDueIds: string[] =
+    const rawDueIdsInput: string[] =
       Array.isArray(payload.dueIds) && payload.dueIds.length > 0
         ? payload.dueIds
         : Array.isArray(payload.due_ids) && payload.due_ids.length > 0
           ? payload.due_ids
           : [];
+    const rawDueIds = Array.from(
+      new Set(rawDueIdsInput.map((id) => toSafeUuid(id)).filter((id): id is string => Boolean(id))),
+    );
     const dueIdRaw =
       rawDueIds.length > 0
         ? rawDueIds[0]
@@ -582,13 +585,13 @@ export class PaymentCollectionService {
 
     if (rawDueIds.length > 1) {
       for (const dId of rawDueIds) {
-        const dSafe = toSafeUuid(dId);
-        if (!dSafe) continue;
-        const currentDue = await PaymentRepository.findDueWithAllocations(dSafe, safeStudentId);
+        const currentDue = await PaymentRepository.findDueWithAllocations(dId, safeStudentId);
         if (currentDue) {
           const dAmount = Number(currentDue.amount_due);
           const dAlloc = Number(currentDue.allocated_amount);
-          remainingPayable += Math.max(0, this.roundMoney(dAmount - dAlloc));
+          remainingPayable = this.roundMoney(
+            remainingPayable + Math.max(0, this.roundMoney(dAmount - dAlloc)),
+          );
         }
       }
     } else {
@@ -643,14 +646,11 @@ export class PaymentCollectionService {
       createdBy: safeUserId,
     });
 
-    const normalizedDueIds = rawDueIds
-      .map((id) => toSafeUuid(id))
-      .filter((id): id is string => Boolean(id));
-    if (normalizedDueIds.length > 1) {
+    if (rawDueIds.length > 1) {
       await prisma.payment_transactions.update({
         where: { payment_transaction_id: paymentTx.payment_transaction_id },
         data: {
-          gateway_response: { due_ids: normalizedDueIds },
+          gateway_response: { due_ids: rawDueIds },
         },
       });
     }
@@ -941,129 +941,91 @@ export class PaymentCollectionService {
         }
 
         // Concurrency control: Row-level lock on student_charge_dues (supports single or multi-due checkout)
-        const storedDueIds: string[] =
-          Array.isArray((txRecord.gateway_response as any)?.due_ids) &&
-          (txRecord.gateway_response as any).due_ids.length > 0
-            ? (txRecord.gateway_response as any).due_ids
-            : order.student_charge_due_id
-              ? [order.student_charge_due_id]
-              : [];
+        const storedDueIds = PaymentRepository.extractStoredDueIds(order, txRecord);
+        const planResult = await PaymentRepository.planMultiDueAllocations(
+          tx,
+          storedDueIds,
+          amount,
+        );
 
-        const dueAllocPlan: Array<{
-          dueId: string;
-          dueAmount: number;
-          allocate: number;
-          alreadyAllocated: number;
-        }> = [];
-
-        if (storedDueIds.length > 0) {
-          let totalRemainingAcrossDues = 0;
-          let toAllocate = amount;
-
-          for (const dId of storedDueIds) {
-            const lockedDues: any[] = await tx.$queryRaw`
-              SELECT student_charge_due_id, amount_due, status
-              FROM student_charge_dues
-              WHERE student_charge_due_id = ${dId}::uuid
-              FOR UPDATE
-            `;
-            if (lockedDues.length === 0) continue;
-            const dueRow = lockedDues[0];
-            if (dueRow.status === 'cancelled' || dueRow.status === 'waived') {
-              if (storedDueIds.length === 1) {
-                await PaymentRepository.updatePaymentTransaction(
-                  txRecord.payment_transaction_id,
-                  {
-                    status: 'pending',
-                    gatewayTransactionId: payload.razorpayPaymentId,
-                    transactionDate: new Date(),
-                    failureCode: 'DUE_INELIGIBLE',
-                    failureMessage: `Payment of ₹${amount} was captured at gateway (${payload.razorpayPaymentId}), but fee due is ${dueRow.status}. Reconciliation required.`,
-                    gatewayResponse: {
-                      gateway_status: 'captured',
-                      gateway_payment_id: payload.razorpayPaymentId,
-                      gateway_captured: true,
-                      ledger_allocated: false,
-                      reconciliation_required: true,
-                      reconciliation_reason: 'DUE_INELIGIBLE',
-                      due_status: dueRow.status,
-                    },
-                    updatedBy: safeUserId,
-                  },
-                  tx,
-                );
-                await PaymentRepository.updatePaymentOrderStatus(
-                  order.payment_order_id,
-                  'pending',
-                  safeUserId,
-                  tx,
-                );
-                return {
-                  alreadyCommitted: false,
-                  rejectedReason: 'DUE_INELIGIBLE',
-                  dueStatus: dueRow.status,
-                  transactionId: txRecord.payment_transaction_id,
-                };
-              }
-              continue;
-            }
-
-            const dueAmount = Number(dueRow.amount_due);
-            const totalAllocatedBefore = await PaymentRepository.getTotalAllocatedForDue(dId, tx);
-            const remainingForDue = Math.max(0, this.roundMoney(dueAmount - totalAllocatedBefore));
-            totalRemainingAcrossDues = this.roundMoney(totalRemainingAcrossDues + remainingForDue);
-            const allocForThisDue = Math.min(remainingForDue, toAllocate);
-            if (allocForThisDue > 0) {
-              dueAllocPlan.push({
-                dueId: dId,
-                dueAmount,
-                allocate: this.roundMoney(allocForThisDue),
-                alreadyAllocated: totalAllocatedBefore,
-              });
-              toAllocate = this.roundMoney(toAllocate - allocForThisDue);
-            }
-          }
-
-          if (amount > totalRemainingAcrossDues + 0.001) {
-            await PaymentRepository.updatePaymentTransaction(
-              txRecord.payment_transaction_id,
-              {
-                status: 'pending',
-                gatewayTransactionId: payload.razorpayPaymentId,
-                transactionDate: new Date(),
-                failureCode: 'EXCEEDS_REMAINING_DUE',
-                failureMessage: `Payment allocation of ₹${amount} was captured at gateway (${payload.razorpayPaymentId}), but exceeds eligible remaining due balance of ₹${totalRemainingAcrossDues}. Reconciliation required.`,
-                gatewayResponse: {
-                  gateway_status: 'captured',
-                  gateway_payment_id: payload.razorpayPaymentId,
-                  gateway_captured: true,
-                  ledger_allocated: false,
-                  reconciliation_required: true,
-                  reconciliation_reason: 'EXCEEDS_REMAINING_DUE',
-                  attempted_amount: amount,
-                  remaining_due: totalRemainingAcrossDues,
-                },
-                updatedBy: safeUserId,
+        if (planResult.rejectedReason === 'DUE_INELIGIBLE') {
+          await PaymentRepository.updatePaymentTransaction(
+            txRecord.payment_transaction_id,
+            {
+              status: 'pending',
+              gatewayTransactionId: payload.razorpayPaymentId,
+              transactionDate: new Date(),
+              failureCode: 'DUE_INELIGIBLE',
+              failureMessage: `Payment of ₹${amount} was captured at gateway (${payload.razorpayPaymentId}), but fee due is ${planResult.dueStatus}. Reconciliation required.`,
+              gatewayResponse: {
+                gateway_status: 'captured',
+                gateway_payment_id: payload.razorpayPaymentId,
+                gateway_captured: true,
+                ledger_allocated: false,
+                reconciliation_required: true,
+                reconciliation_reason: 'DUE_INELIGIBLE',
+                due_status: planResult.dueStatus,
               },
-              tx,
-            );
-
-            await PaymentRepository.updatePaymentOrderStatus(
-              order.payment_order_id,
-              'pending',
-              safeUserId,
-              tx,
-            );
-
-            return {
-              alreadyCommitted: false,
-              exceedsDue: true,
-              remainingDue: totalRemainingAcrossDues,
-              requestedAmount: amount,
-              transactionId: txRecord.payment_transaction_id,
-            };
-          }
+              updatedBy: safeUserId,
+            },
+            tx,
+          );
+          await PaymentRepository.updatePaymentOrderStatus(
+            order.payment_order_id,
+            'pending',
+            safeUserId,
+            tx,
+          );
+          return {
+            alreadyCommitted: false,
+            rejectedReason: 'DUE_INELIGIBLE',
+            dueStatus: planResult.dueStatus,
+            transactionId: txRecord.payment_transaction_id,
+          };
         }
+
+        if (planResult.exceedsDue) {
+          const totalRemainingAcrossDues = planResult.totalRemainingAcrossDues;
+          await PaymentRepository.updatePaymentTransaction(
+            txRecord.payment_transaction_id,
+            {
+              status: 'pending',
+              gatewayTransactionId: payload.razorpayPaymentId,
+              transactionDate: new Date(),
+              failureCode: 'EXCEEDS_REMAINING_DUE',
+              failureMessage: `Payment allocation of ₹${amount} was captured at gateway (${payload.razorpayPaymentId}), but exceeds eligible remaining due balance of ₹${totalRemainingAcrossDues}. Reconciliation required.`,
+              gatewayResponse: {
+                gateway_status: 'captured',
+                gateway_payment_id: payload.razorpayPaymentId,
+                gateway_captured: true,
+                ledger_allocated: false,
+                reconciliation_required: true,
+                reconciliation_reason: 'EXCEEDS_REMAINING_DUE',
+                attempted_amount: amount,
+                remaining_due: totalRemainingAcrossDues,
+              },
+              updatedBy: safeUserId,
+            },
+            tx,
+          );
+
+          await PaymentRepository.updatePaymentOrderStatus(
+            order.payment_order_id,
+            'pending',
+            safeUserId,
+            tx,
+          );
+
+          return {
+            alreadyCommitted: false,
+            exceedsDue: true,
+            remainingDue: totalRemainingAcrossDues,
+            requestedAmount: amount,
+            transactionId: txRecord.payment_transaction_id,
+          };
+        }
+
+        const dueAllocPlan = planResult.dueAllocPlan;
 
         // Update transaction to success
         const updatedTx = await PaymentRepository.updatePaymentTransaction(
@@ -1086,50 +1048,15 @@ export class PaymentCollectionService {
         );
 
         // Create allocations across all target dues
-        if (dueAllocPlan.length > 0) {
-          for (const planItem of dueAllocPlan) {
-            await PaymentRepository.createPaymentAllocation(
-              {
-                paymentTransactionId: updatedTx.payment_transaction_id,
-                studentChargeDueId: planItem.dueId,
-                allocatedAmount: planItem.allocate,
-                notes: `Verified online payment (Ref: ${payload.razorpayPaymentId})`,
-                createdBy: safeUserId,
-              },
-              tx,
-            );
-            const totalAllocated = await PaymentRepository.getTotalAllocatedForDue(
-              planItem.dueId,
-              tx,
-            );
-            const newDueStatus = totalAllocated >= planItem.dueAmount ? 'paid' : 'partially_paid';
-            await PaymentRepository.updateDueStatus(planItem.dueId, newDueStatus, safeUserId, tx);
-          }
-        } else if (order.student_charge_due_id) {
-          await PaymentRepository.createPaymentAllocation(
-            {
-              paymentTransactionId: updatedTx.payment_transaction_id,
-              studentChargeDueId: order.student_charge_due_id,
-              allocatedAmount: amount,
-              notes: `Verified online payment (Ref: ${payload.razorpayPaymentId})`,
-              createdBy: safeUserId,
-            },
-            tx,
-          );
-          const due = order.student_charge_dues;
-          const dueAmount = Number(due.amount_due.toString());
-          const totalAllocated = await PaymentRepository.getTotalAllocatedForDue(
-            order.student_charge_due_id,
-            tx,
-          );
-          const newDueStatus = totalAllocated >= dueAmount ? 'paid' : 'partially_paid';
-          await PaymentRepository.updateDueStatus(
-            due.student_charge_due_id,
-            newDueStatus,
-            safeUserId,
-            tx,
-          );
-        }
+        await PaymentRepository.commitMultiDueAllocations(tx, {
+          paymentTransactionId: updatedTx.payment_transaction_id,
+          dueAllocPlan,
+          fallbackDueId: order.student_charge_due_id,
+          fallbackDue: order.student_charge_dues,
+          totalAmount: amount,
+          notes: `Verified online payment (Ref: ${payload.razorpayPaymentId})`,
+          updatedBy: safeUserId,
+        });
 
         // Build verified receipt document
         const receipt = await PaymentRepository.getReceiptDetails(

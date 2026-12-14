@@ -27,7 +27,7 @@ export class AdmissionDecisionService {
           select: { document_id: true, document_type_id: true, verify_status: true },
         }),
         prisma.document_types.findMany({
-          where: { org_id: app.org_id, is_mandatory: true },
+          where: { org_id: app.org_id, is_mandatory: true, is_active: true },
           select: { document_type_id: true, document_name: true },
         }),
       ]);

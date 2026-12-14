@@ -425,6 +425,18 @@ export function ApplicationWizardPage() {
         }
       }
 
+      const missingDraftBinaries = Object.entries(uploadedDocs)
+        .filter(([docKey]) => !selectedFiles[docKey])
+        .map(([, meta]) => meta?.file_name || 'Document');
+
+      if (missingDraftBinaries.length > 0) {
+        return {
+          isValid: false,
+          errorStep: 5,
+          errorMessage: `Please re-select the document file(s) in Step 5 before submitting: ${missingDraftBinaries.join(', ')}.`,
+        };
+      }
+
       if (missingFileDocs.length > 0) {
         return {
           isValid: false,
@@ -434,6 +446,12 @@ export function ApplicationWizardPage() {
       }
     } catch (e) {
       console.warn('Could not fetch mandatory document types for pre-validation', e);
+      return {
+        isValid: false,
+        errorStep: 5,
+        errorMessage:
+          'Unable to verify mandatory document requirements. Please review Step 5 and try again.',
+      };
     }
 
     // Step 7: Final Declarations
@@ -728,6 +746,7 @@ export function ApplicationWizardPage() {
                 formData={formData}
                 setFormData={setFormData}
                 uploadedDocs={uploadedDocs}
+                selectedFiles={selectedFiles}
                 onJumpToStep={(stepId) => setCurrentStep(stepId)}
                 onSubmit={handleSubmitApplication}
                 onBack={handleBack}

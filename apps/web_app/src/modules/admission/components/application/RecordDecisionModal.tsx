@@ -14,6 +14,7 @@ import { Textarea } from '@/components/ui/textarea';
 import {
   useMakeDecisionMutation,
   useGetApplicationFeeStructuresQuery,
+  useGetApplicationByIdQuery,
   ApplicationItem,
   AdmissionDecisionStatus,
   DecisionResponseDto,
@@ -59,6 +60,21 @@ export const RecordDecisionModal: React.FC<RecordDecisionModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const appId = application?.application_id || application?.id || '';
+  const { data: liveApp } = useGetApplicationByIdQuery(appId, {
+    skip: !isOpen || !appId,
+    refetchOnMountOrArgChange: true,
+  });
+  const docSummary = (liveApp as any)?.documents_summary || (application as any)?.documents_summary;
+  const docTotal = Number(
+    docSummary?.total ??
+      (liveApp as any)?.documents?.length ??
+      (application as any)?.documents?.length ??
+      0,
+  );
+  const docVerified = Number(docSummary?.verified ?? 0);
+  const docPending = Number(docSummary?.pending ?? 0);
+  const docRejected = Number(docSummary?.rejected ?? 0);
+
   const {
     data: feeOptions,
     isFetching: loadingFeeOptions,
@@ -214,11 +230,15 @@ export const RecordDecisionModal: React.FC<RecordDecisionModalProps> = ({
       onClose();
     } catch (err: any) {
       console.error('[RecordDecision Error]:', err);
-      setErrorMsg(
-        err?.data?.error ||
-          err?.data?.message ||
-          'Failed to record admission decision. Please ensure all documents are verified before approving.',
-      );
+      const backendMsg = err?.data?.error || err?.data?.message;
+      const fallbackMsg =
+        err?.status === 'TIMEOUT_ERROR'
+          ? 'Decision approval is still finishing on the server. Please refresh the queue before retrying.'
+          : err?.mapped?.message ||
+            err?.error ||
+            err?.message ||
+            'Failed to record admission decision.';
+      setErrorMsg(backendMsg || fallbackMsg);
     }
   };
 
@@ -337,6 +357,31 @@ export const RecordDecisionModal: React.FC<RecordDecisionModalProps> = ({
           {/* Conditional: Approved fields (Academic + Finance Fee Structure + Scholarship + Q1 Preview) */}
           {decisionStatus === 'approved' && (
             <div className="p-3 bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900 rounded-lg space-y-3">
+              {docSummary !== undefined && (
+                <div
+                  className={`p-2.5 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                    docTotal > 0 && docPending === 0 && docRejected === 0
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 text-emerald-800 dark:text-emerald-200'
+                      : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 text-amber-800 dark:text-amber-200'
+                  }`}
+                >
+                  <span>
+                    <strong>Documents Gate:</strong> Uploaded {docTotal} • Verified {docVerified} •
+                    Pending {docPending}
+                    {docRejected > 0 ? ` • Rejected ${docRejected}` : ''}
+                  </span>
+                  {(docTotal === 0 || docPending > 0 || docRejected > 0) && (
+                    <a
+                      href={`/app/admissions/documents?search=${encodeURIComponent(
+                        application.application_number || '',
+                      )}`}
+                      className="font-bold underline text-indigo-700 dark:text-indigo-300"
+                    >
+                      Verify Documents →
+                    </a>
+                  )}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1">

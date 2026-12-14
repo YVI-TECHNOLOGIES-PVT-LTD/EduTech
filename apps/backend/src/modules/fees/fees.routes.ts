@@ -2060,6 +2060,17 @@ feesRouter.post(
         userEmail,
       );
 
+      if (result && result.success === false) {
+        return res.status(409).json({
+          success: false,
+          error: result.error || 'PAYMENT_VERIFICATION_REJECTED',
+          message:
+            result.message ||
+            'Payment was captured by gateway, but could not be allocated to fee dues.',
+          data: result,
+        });
+      }
+
       res.status(200).json({
         success: true,
         message: 'Payment verified and allocated to student ledger successfully',

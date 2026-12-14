@@ -469,6 +469,7 @@ export class PaymentRepository {
     const rows: any = await db.$queryRaw`
       SELECT pt.payment_transaction_id, pt.payment_order_id, pt.payment_method, pt.status as transaction_status,
              pt.gateway_name, pt.gateway_order_id, pt.gateway_transaction_id, pt.amount::float8 as transaction_amount,
+             pt.failure_code, pt.failure_message, pt.gateway_response,
              po.payment_order_id, po.student_id, po.student_charge_due_id, po.amount::float8 as order_amount, po.status as order_status,
              s.org_id,
              scd.student_charge_due_id, scd.amount_due::float8 as due_amount_due, scd.status as due_status,
@@ -493,6 +494,9 @@ export class PaymentRepository {
       gateway_order_id: r.gateway_order_id,
       gateway_transaction_id: r.gateway_transaction_id,
       amount: r.transaction_amount,
+      failure_code: r.failure_code,
+      failure_message: r.failure_message,
+      gateway_response: r.gateway_response,
       payment_orders: {
         payment_order_id: r.payment_order_id,
         org_id: r.org_id,
@@ -539,7 +543,13 @@ export class PaymentRepository {
           failure_code = ${data.failureCode || null},
           failure_message = ${data.failureMessage || null},
           gateway_response = CASE
-            WHEN ${gatewayResponseJson}::text IS NOT NULL THEN ${gatewayResponseJson}::jsonb
+            WHEN ${gatewayResponseJson}::text IS NOT NULL THEN
+              CASE
+                WHEN COALESCE(gateway_response, '{}'::jsonb) ? 'due_ids'
+                     AND NOT (${gatewayResponseJson}::jsonb ? 'due_ids')
+                THEN ${gatewayResponseJson}::jsonb || jsonb_build_object('due_ids', gateway_response->'due_ids')
+                ELSE ${gatewayResponseJson}::jsonb
+              END
             ELSE gateway_response
           END,
           transaction_date = COALESCE(${data.transactionDate || null}, transaction_date),
@@ -630,6 +640,176 @@ export class PaymentRepository {
       LIMIT 1;
     `;
     return rows[0] || null;
+  }
+
+  private static roundMoney(amount: number): number {
+    return Math.round((Number(amount) || 0) * 100) / 100;
+  }
+
+  /**
+   * Extract deduplicated target due IDs from a transaction's gateway_response or parent order.
+   */
+  public static extractStoredDueIds(order: any, txRecord?: any): string[] {
+    const rawGw = Array.isArray(txRecord?.gateway_response?.due_ids)
+      ? txRecord.gateway_response.due_ids
+      : [];
+    const normalized = rawGw
+      .map((id: any) => toSafeUuid(typeof id === 'string' ? id : ''))
+      .filter((id: string | null): id is string => Boolean(id));
+    if (normalized.length > 0) {
+      return Array.from(new Set(normalized));
+    }
+    const singleDueId = toSafeUuid(order?.student_charge_due_id);
+    return singleDueId ? [singleDueId] : [];
+  }
+
+  /**
+   * Lock all target dues inside an active DB transaction and build a verified allocation plan.
+   */
+  public static async planMultiDueAllocations(
+    tx: any,
+    storedDueIds: string[],
+    totalAmount: number,
+  ): Promise<{
+    dueAllocPlan: Array<{
+      dueId: string;
+      dueAmount: number;
+      allocate: number;
+      alreadyAllocated: number;
+    }>;
+    totalRemainingAcrossDues: number;
+    rejectedReason?: string;
+    dueStatus?: string;
+    exceedsDue?: boolean;
+    remainingDue?: number;
+  }> {
+    const dueAllocPlan: Array<{
+      dueId: string;
+      dueAmount: number;
+      allocate: number;
+      alreadyAllocated: number;
+    }> = [];
+
+    if (storedDueIds.length === 0) {
+      return { dueAllocPlan, totalRemainingAcrossDues: 0 };
+    }
+
+    let totalRemainingAcrossDues = 0;
+    let toAllocate = this.roundMoney(totalAmount);
+
+    for (const dId of storedDueIds) {
+      const lockedDues: any[] = await tx.$queryRaw`
+        SELECT student_charge_due_id, amount_due, status
+        FROM student_charge_dues
+        WHERE student_charge_due_id = ${dId}::uuid
+        FOR UPDATE
+      `;
+      if (lockedDues.length === 0) continue;
+
+      const dueRow = lockedDues[0];
+      if (dueRow.status === 'cancelled' || dueRow.status === 'waived') {
+        if (storedDueIds.length === 1) {
+          return {
+            dueAllocPlan: [],
+            totalRemainingAcrossDues: 0,
+            rejectedReason: 'DUE_INELIGIBLE',
+            dueStatus: dueRow.status,
+          };
+        }
+        continue;
+      }
+
+      const dueAmount = Number(dueRow.amount_due);
+      const totalAllocatedBefore = await this.getTotalAllocatedForDue(dId, tx);
+      const remainingForDue = Math.max(0, this.roundMoney(dueAmount - totalAllocatedBefore));
+      totalRemainingAcrossDues = this.roundMoney(totalRemainingAcrossDues + remainingForDue);
+      const allocForThisDue = this.roundMoney(Math.min(remainingForDue, toAllocate));
+
+      if (allocForThisDue > 0) {
+        dueAllocPlan.push({
+          dueId: dId,
+          dueAmount,
+          allocate: allocForThisDue,
+          alreadyAllocated: totalAllocatedBefore,
+        });
+        toAllocate = this.roundMoney(toAllocate - allocForThisDue);
+      }
+    }
+
+    if (totalAmount > totalRemainingAcrossDues + 0.001) {
+      return {
+        dueAllocPlan: [],
+        totalRemainingAcrossDues,
+        exceedsDue: true,
+        remainingDue: totalRemainingAcrossDues,
+      };
+    }
+
+    return { dueAllocPlan, totalRemainingAcrossDues };
+  }
+
+  /**
+   * Persist planned payment allocations across one or more student_charge_dues and sync due statuses.
+   */
+  public static async commitMultiDueAllocations(
+    tx: any,
+    params: {
+      paymentTransactionId: string;
+      dueAllocPlan: Array<{ dueId: string; dueAmount: number; allocate: number }>;
+      fallbackDueId?: string | null;
+      fallbackDue?: any;
+      totalAmount: number;
+      notes: string;
+      updatedBy?: string | null;
+    },
+  ): Promise<void> {
+    if (params.dueAllocPlan.length > 0) {
+      for (const planItem of params.dueAllocPlan) {
+        await this.createPaymentAllocation(
+          {
+            paymentTransactionId: params.paymentTransactionId,
+            studentChargeDueId: planItem.dueId,
+            allocatedAmount: planItem.allocate,
+            notes: params.notes,
+            createdBy: params.updatedBy,
+          },
+          tx,
+        );
+        const totalAllocated = await this.getTotalAllocatedForDue(planItem.dueId, tx);
+        const newDueStatus =
+          totalAllocated + 0.001 >= planItem.dueAmount ? 'paid' : 'partially_paid';
+        await this.updateDueStatus(planItem.dueId, newDueStatus, params.updatedBy, tx);
+      }
+      return;
+    }
+
+    if (params.fallbackDueId) {
+      await this.createPaymentAllocation(
+        {
+          paymentTransactionId: params.paymentTransactionId,
+          studentChargeDueId: params.fallbackDueId,
+          allocatedAmount: params.totalAmount,
+          notes: params.notes,
+          createdBy: params.updatedBy,
+        },
+        tx,
+      );
+      if (params.fallbackDue) {
+        const dueAmount = Number(
+          params.fallbackDue.amount_due ||
+            params.fallbackDue.amount_due_total ||
+            params.totalAmount,
+        );
+        const totalAllocated = await this.getTotalAllocatedForDue(params.fallbackDueId, tx);
+        const newDueStatus = totalAllocated + 0.001 >= dueAmount ? 'paid' : 'partially_paid';
+        await this.updateDueStatus(
+          params.fallbackDue.student_charge_due_id || params.fallbackDueId,
+          newDueStatus,
+          params.updatedBy,
+          tx,
+        );
+      }
+    }
   }
 
   /**
@@ -761,6 +941,7 @@ export class PaymentRepository {
              pt.payment_transaction_id, pt.payment_method, pt.status as transaction_status,
              pt.gateway_name, pt.gateway_order_id, pt.gateway_transaction_id,
              pt.amount::float8 as transaction_amount, pt.created_at as transaction_created_at,
+             pt.failure_code, pt.failure_message, pt.gateway_response,
              scd.amount_due::float8 as due_amount_due, scd.status as due_status,
              sc.student_charge_id, sc.description as charge_description,
              ipt.term_name,
@@ -838,6 +1019,9 @@ export class PaymentRepository {
               gateway_transaction_id: r.gateway_transaction_id,
               amount: r.transaction_amount,
               created_at: r.transaction_created_at,
+              failure_code: r.failure_code,
+              failure_message: r.failure_message,
+              gateway_response: r.gateway_response,
             },
           ]
         : [],
@@ -866,7 +1050,7 @@ export class PaymentRepository {
              po.order_reference,
              s.student_id, s.admission_no, s.first_name, s.last_name,
              aa.application_number,
-             org.org_name, org.logo_url as org_logo_url,
+             org.org_name, NULL::text as org_logo_url,
              p_info.parent_name, p_info.parent_email, p_info.parent_phone,
              fs.name as fee_structure_name,
              sc.description as obligation_description,

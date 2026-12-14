@@ -715,11 +715,11 @@ export function ParentAdmissionStatusPage() {
                             useParentFeesApi
                             studentId={workflowState.student.student_id}
                             dueIds={workflowState.first_term_due_ids}
-                            amountInRupees={
-                              workflowState?.finance_payment?.remaining_payable_amount ??
-                              workflowState?.fee_breakdown?.final_q1_payable ??
-                              0
-                            }
+                            amountInRupees={Number(
+                              workflowState?.finance_payment?.fee_assigned
+                                ? (workflowState.finance_payment.remaining_payable_amount ?? 0)
+                                : (workflowState?.fee_breakdown?.final_q1_payable ?? 0),
+                            )}
                             description={`First-Term Tuition Fee (${workflowState?.offer?.offer_number || appNumber})`}
                             notes={{
                               application_id: activeApplicationId || '',
@@ -735,9 +735,9 @@ export function ParentAdmissionStatusPage() {
                                 (activeApplication as any)?.leads?.contact_phone || undefined,
                             }}
                             buttonText={`Pay First-Term Fee via Razorpay (₹${Number(
-                              workflowState?.finance_payment?.remaining_payable_amount ??
-                                workflowState?.fee_breakdown?.final_q1_payable ??
-                                0,
+                              workflowState?.finance_payment?.fee_assigned
+                                ? (workflowState.finance_payment.remaining_payable_amount ?? 0)
+                                : (workflowState?.fee_breakdown?.final_q1_payable ?? 0),
                             ).toLocaleString('en-IN')})`}
                             onSuccess={async () => {
                               dispatch(
@@ -757,9 +757,21 @@ export function ParentAdmissionStatusPage() {
                             }}
                           />
                         ) : (
-                          <p className="text-xs text-amber-700">
-                            Provisional enrollment and Finance fee assignment are being initialized.
-                          </p>
+                          <div className="flex items-center justify-between gap-2 text-xs text-amber-700">
+                            <span>
+                              {workflowState?.fee_config_error
+                                ? `Unable to initialize First-Term fee dues: ${workflowState.fee_config_error}`
+                                : 'Provisional enrollment and Finance fee assignment are being initialized.'}
+                            </span>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={loadWorkflow}
+                              className="text-xs font-bold shrink-0"
+                            >
+                              Refresh
+                            </Button>
+                          </div>
                         )
                       ) : (
                         <div className="text-xs text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1.5">

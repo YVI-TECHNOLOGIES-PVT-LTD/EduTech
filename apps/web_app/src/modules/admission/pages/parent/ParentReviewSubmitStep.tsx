@@ -21,6 +21,7 @@ interface ParentReviewSubmitStepProps {
   formData: any;
   setFormData: React.Dispatch<React.SetStateAction<any>>;
   uploadedDocs: Record<string, { file_name: string; file_size: string }>;
+  selectedFiles?: Record<string, File>;
   onJumpToStep: (stepId: number) => void;
   onSubmit: () => void;
   onBack: () => void;
@@ -32,15 +33,34 @@ export const ParentReviewSubmitStep: React.FC<ParentReviewSubmitStepProps> = ({
   formData,
   setFormData,
   uploadedDocs,
+  selectedFiles,
   onJumpToStep,
   onSubmit,
   onBack,
   isSubmitting,
   submitError,
 }) => {
-  const [declaration1, setDeclaration1] = useState(true);
-  const [declaration2, setDeclaration2] = useState(true);
+  const [declaration1, setDeclaration1] = useState(false);
+  const [declaration2, setDeclaration2] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    setFormData((prev: any) =>
+      prev.declaration_accepted ? { ...prev, declaration_accepted: false } : prev,
+    );
+  }, [setFormData]);
+
+  const handleToggleDeclaration1 = (checked: boolean) => {
+    setDeclaration1(checked);
+    setLocalError(null);
+    setFormData((prev: any) => ({ ...prev, declaration_accepted: checked && declaration2 }));
+  };
+
+  const handleToggleDeclaration2 = (checked: boolean) => {
+    setDeclaration2(checked);
+    setLocalError(null);
+    setFormData((prev: any) => ({ ...prev, declaration_accepted: declaration1 && checked }));
+  };
 
   const handleSubmit = () => {
     if (!declaration1 || !declaration2) {
@@ -188,19 +208,37 @@ export const ParentReviewSubmitStep: React.FC<ParentReviewSubmitStepProps> = ({
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {Object.entries(uploadedDocs).length > 0 ? (
-            Object.entries(uploadedDocs).map(([docId, docMeta]) => (
-              <div
-                key={docId}
-                className="flex items-center space-x-2 p-3 rounded-2xl bg-emerald-50/60 border border-emerald-100 text-emerald-900 text-xs font-bold"
-              >
-                <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px]">
-                  ✓
+            Object.entries(uploadedDocs).map(([docId, docMeta]) => {
+              const missingFile = selectedFiles ? !selectedFiles[docId] : false;
+              return (
+                <div
+                  key={docId}
+                  className={`flex items-center space-x-2 p-3 rounded-2xl border text-xs font-bold ${
+                    missingFile
+                      ? 'bg-amber-50/70 border-amber-200 text-amber-900'
+                      : 'bg-emerald-50/60 border-emerald-100 text-emerald-900'
+                  }`}
+                >
+                  <div
+                    className={`w-4 h-4 rounded-full text-white flex items-center justify-center text-[10px] shrink-0 ${
+                      missingFile ? 'bg-amber-500' : 'bg-emerald-500'
+                    }`}
+                  >
+                    {missingFile ? '!' : '✓'}
+                  </div>
+                  <span
+                    className="truncate"
+                    title={
+                      missingFile
+                        ? `${docMeta.file_name || docId} (re-select file in Step 5)`
+                        : docMeta.file_name
+                    }
+                  >
+                    {docMeta.file_name || docId}
+                  </span>
                 </div>
-                <span className="truncate" title={docMeta.file_name}>
-                  {docMeta.file_name || docId}
-                </span>
-              </div>
-            ))
+              );
+            })
           ) : (
             <p className="text-xs text-gray-500 italic col-span-4">No documents attached yet</p>
           )}
@@ -219,7 +257,7 @@ export const ParentReviewSubmitStep: React.FC<ParentReviewSubmitStepProps> = ({
             <input
               type="checkbox"
               checked={declaration1}
-              onChange={(e) => setDeclaration1(e.target.checked)}
+              onChange={(e) => handleToggleDeclaration1(e.target.checked)}
               className="mt-0.5 h-4 w-4 rounded border-gray-600 bg-indigo-900 text-indigo-500 focus:ring-indigo-400"
             />
             <span className="text-xs text-indigo-100 leading-relaxed font-medium">
@@ -233,7 +271,7 @@ export const ParentReviewSubmitStep: React.FC<ParentReviewSubmitStepProps> = ({
             <input
               type="checkbox"
               checked={declaration2}
-              onChange={(e) => setDeclaration2(e.target.checked)}
+              onChange={(e) => handleToggleDeclaration2(e.target.checked)}
               className="mt-0.5 h-4 w-4 rounded border-gray-600 bg-indigo-900 text-indigo-500 focus:ring-indigo-400"
             />
             <span className="text-xs text-indigo-100 leading-relaxed font-medium">

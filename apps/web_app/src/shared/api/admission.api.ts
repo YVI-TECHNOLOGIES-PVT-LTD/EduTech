@@ -768,12 +768,15 @@ export const admissionApi = apiSlice.injectEndpoints({
       query: ({ applicationId, ...body }) => ({
         url: ENDPOINTS.ADMISSIONS.DECISION(applicationId),
         method: 'POST',
+        timeout: 60000,
         body,
       }),
       invalidatesTags: (_result, _error, { applicationId }) => [
         { type: 'Application', id: applicationId },
         { type: 'Application', id: 'LIST' },
         { type: 'Lead', id: 'LIST' },
+        'Student',
+        'ParentPortal',
       ],
     }),
     getDecision: builder.query<DecisionResponseDto | null, string>({

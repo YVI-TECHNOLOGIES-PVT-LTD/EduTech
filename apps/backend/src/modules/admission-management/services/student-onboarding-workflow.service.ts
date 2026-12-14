@@ -460,7 +460,25 @@ export class StudentOnboardingWorkflowService {
             { maxWait: 15000, timeout: 30000 },
           );
 
-    // 2. Assign Published Finance Fee Structure using the EXACT provisional enrollment_id
+    // 2. Align provisional enrollment AYG if fee structure was chosen for another AYG without prior fee assignment
+    if (
+      !existingFeeAssignment &&
+      q1Breakdown.academic_year_grade_id &&
+      txResult.enrollment.academic_year_grade_id !== q1Breakdown.academic_year_grade_id &&
+      (txResult.enrollment.remarks || '').includes('[CONFIRMATION_STATUS:provisional]')
+    ) {
+      txResult.enrollment = await prisma.student_enrollments.update({
+        where: { enrollment_id: txResult.enrollment.enrollment_id },
+        data: {
+          academic_year_grade_id: q1Breakdown.academic_year_grade_id,
+          updated_at: new Date(),
+          updated_by: authorUuid || undefined,
+        },
+        include: { sections: true },
+      });
+    }
+
+    // 3. Assign Published Finance Fee Structure using the EXACT provisional enrollment_id
     const assignmentResult =
       existingFeeAssignment &&
       existingFeeAssignment.fee_structure_id === q1Breakdown.fee_structure_id
@@ -538,13 +556,17 @@ export class StudentOnboardingWorkflowService {
       for (const due of firstTermDues) {
         if (toAllocate <= 0) break;
         const alreadyAllocated = (due.payment_allocations || []).reduce(
-          (s: number, a: any) => s + Number(a.allocated_amount || 0),
+          (s: number, a: any) =>
+            a?.payment_transactions?.status === 'success' ? s + Number(a.allocated_amount || 0) : s,
           0,
         );
         const remDue = Math.max(0, roundMoney(Number(due.amount_due) - alreadyAllocated));
         const allocAmt = Math.min(remDue, toAllocate);
         if (allocAmt > 0) {
-          allocPlan.push({ dueId: due.student_charge_due_id, amount: roundMoney(allocAmt) });
+          allocPlan.push({
+            dueId: due.student_charge_due_id,
+            amount: roundMoney(allocAmt),
+          });
           toAllocate = roundMoney(toAllocate - allocAmt);
         }
       }
@@ -609,6 +631,26 @@ export class StudentOnboardingWorkflowService {
                   updated_by: authorUuid,
                 },
               });
+              const targetDue = firstTermDues.find((d) => d.student_charge_due_id === item.dueId);
+              if (targetDue && typeof tx.student_charge_dues?.update === 'function') {
+                const priorSuccess = (targetDue.payment_allocations || []).reduce(
+                  (s: number, a: any) =>
+                    a?.payment_transactions?.status === 'success'
+                      ? s + Number(a.allocated_amount || 0)
+                      : s,
+                  0,
+                );
+                const newAllocated = roundMoney(priorSuccess + item.amount);
+                const dueTotal = Number(targetDue.amount_due || 0);
+                await tx.student_charge_dues.update({
+                  where: { student_charge_due_id: item.dueId },
+                  data: {
+                    status: newAllocated + 0.001 >= dueTotal ? 'paid' : 'partially_paid',
+                    updated_at: new Date(),
+                    updated_by: authorUuid,
+                  },
+                });
+              }
             }
           },
           { maxWait: 15000, timeout: 30000 },

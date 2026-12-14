@@ -634,12 +634,15 @@ export class ParentFinanceService {
     const safeParentUserId = toSafeUuid(parentUserId);
     const studentIdRaw = payload.studentId || (payload as any).student_id;
     const safeStudentId = toSafeUuid(studentIdRaw);
-    const rawDueIds: string[] =
+    const rawDueIdsInput: string[] =
       Array.isArray((payload as any).dueIds) && (payload as any).dueIds.length > 0
         ? (payload as any).dueIds
         : Array.isArray((payload as any).due_ids) && (payload as any).due_ids.length > 0
           ? (payload as any).due_ids
           : [];
+    const rawDueIds = Array.from(
+      new Set(rawDueIdsInput.map((id) => toSafeUuid(id)).filter((id): id is string => Boolean(id))),
+    );
 
     const dueIdRaw =
       payload.studentChargeDueId ||
@@ -913,6 +916,9 @@ export class ParentFinanceService {
           payment_method: orderRecord.payment_transactions[0].payment_method,
           status: orderRecord.payment_transactions[0].status,
           amount: Number(orderRecord.amount),
+          failure_code: orderRecord.payment_transactions[0].failure_code,
+          failure_message: orderRecord.payment_transactions[0].failure_message,
+          gateway_response: orderRecord.payment_transactions[0].gateway_response,
           payment_orders: orderRecord,
         };
       }

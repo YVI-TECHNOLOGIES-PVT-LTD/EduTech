@@ -703,9 +703,9 @@ export function ParentFeePaymentPage() {
                 <span className="font-black text-indigo-700 dark:text-indigo-300">
                   ₹
                   {Number(
-                    workflowState?.finance_payment?.remaining_payable_amount ??
-                      workflowState.fee_breakdown.final_q1_payable ??
-                      0,
+                    workflowState?.finance_payment?.fee_assigned
+                      ? (workflowState.finance_payment.remaining_payable_amount ?? 0)
+                      : (workflowState?.fee_breakdown?.final_q1_payable ?? 0),
                   ).toLocaleString('en-IN')}
                 </span>
               </div>
@@ -859,9 +859,9 @@ export function ParentFeePaymentPage() {
                     <span className="font-black text-indigo-700 dark:text-indigo-300">
                       ₹
                       {Number(
-                        workflowState?.finance_payment?.remaining_payable_amount ??
-                          workflowState?.fee_breakdown?.final_q1_payable ??
-                          0,
+                        workflowState?.finance_payment?.fee_assigned
+                          ? (workflowState.finance_payment.remaining_payable_amount ?? 0)
+                          : (workflowState?.fee_breakdown?.final_q1_payable ?? 0),
                       ).toLocaleString('en-IN')}
                     </span>
                   </div>
@@ -882,11 +882,11 @@ export function ParentFeePaymentPage() {
                       useParentFeesApi
                       studentId={workflowState.student.student_id}
                       dueIds={workflowState.first_term_due_ids}
-                      amountInRupees={
-                        workflowState?.finance_payment?.remaining_payable_amount ??
-                        workflowState?.fee_breakdown?.final_q1_payable ??
-                        0
-                      }
+                      amountInRupees={Number(
+                        workflowState?.finance_payment?.fee_assigned
+                          ? (workflowState.finance_payment.remaining_payable_amount ?? 0)
+                          : (workflowState?.fee_breakdown?.final_q1_payable ?? 0),
+                      )}
                       description={`First-Term Tuition Fee (${workflowState?.offer?.offer_number || appNumber})`}
                       notes={{
                         application_id: activeApplicationId,
@@ -901,9 +901,9 @@ export function ParentFeePaymentPage() {
                         contact: (activeApplication as any)?.leads?.contact_phone || undefined,
                       }}
                       buttonText={`Pay First-Term Fee via Razorpay (₹${Number(
-                        workflowState?.finance_payment?.remaining_payable_amount ??
-                          workflowState?.fee_breakdown?.final_q1_payable ??
-                          0,
+                        workflowState?.finance_payment?.fee_assigned
+                          ? (workflowState.finance_payment.remaining_payable_amount ?? 0)
+                          : (workflowState?.fee_breakdown?.final_q1_payable ?? 0),
                       ).toLocaleString('en-IN')})`}
                       onSuccess={async () => {
                         dispatch(
@@ -959,16 +959,21 @@ export function ParentFeePaymentPage() {
                 ) : (
                   <div className="p-3 rounded-lg bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2">
                     <span>
-                      Provisional enrollment and First-Term fee dues are being initialized. Click
-                      refresh if this does not appear momentarily.
+                      {workflowState?.fee_config_error
+                        ? `Unable to initialize First-Term fee dues: ${workflowState.fee_config_error}`
+                        : 'Provisional enrollment and First-Term fee dues are being initialized. Click refresh if this does not appear momentarily.'}
                     </span>
                     <Button
                       size="sm"
                       variant="outline"
+                      disabled={workflowLoading}
                       onClick={loadWorkflow}
                       className="text-xs font-bold shrink-0"
                     >
-                      <RefreshCw className="w-3.5 h-3.5 mr-1" /> Refresh
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 mr-1 ${workflowLoading ? 'animate-spin' : ''}`}
+                      />{' '}
+                      {workflowLoading ? 'Refreshing...' : 'Refresh'}
                     </Button>
                   </div>
                 )}

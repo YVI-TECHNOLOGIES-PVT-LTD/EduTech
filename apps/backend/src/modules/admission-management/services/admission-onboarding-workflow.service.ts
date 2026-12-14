@@ -584,7 +584,7 @@ export class AdmissionOnboardingWorkflowService {
         select: { document_id: true, document_type_id: true, verify_status: true },
       }),
       prisma.document_types.findMany({
-        where: { org_id: orgId, is_mandatory: true },
+        where: { org_id: orgId, is_mandatory: true, is_active: true },
         select: { document_type_id: true, document_name: true },
       }),
     ]);
@@ -1356,6 +1356,11 @@ export class AdmissionOnboardingWorkflowService {
           )
         : null;
 
+    const needsFeeProvision =
+      !existingFinPreCheck ||
+      !existingFinPreCheck.fee_assigned ||
+      (existingFinPreCheck.first_term_due_ids?.length || 0) === 0;
+
     const needsDiscountReconcile =
       Boolean(existingFinPreCheck) &&
       existingFinPreCheck!.total_paid_amount === 0 &&
@@ -1368,7 +1373,7 @@ export class AdmissionOnboardingWorkflowService {
     // Ensure provisional Student + provisional Enrollment + Finance Fee Assignment + Scholarship discount exist once Offer is accepted
     if (
       offer?.parent_response === 'accepted' &&
-      (!currentStudent || !currentEnrollment || needsDiscountReconcile)
+      (!currentStudent || !currentEnrollment || needsFeeProvision || needsDiscountReconcile)
     ) {
       try {
         const prov = await StudentOnboardingWorkflowService.createProvisionalStudentAndEnrollment(
@@ -1385,6 +1390,9 @@ export class AdmissionOnboardingWorkflowService {
           applicationId,
           reason: provErr?.message,
         });
+        if (!feeConfigError && provErr?.message) {
+          feeConfigError = provErr.message;
+        }
       }
     }
 

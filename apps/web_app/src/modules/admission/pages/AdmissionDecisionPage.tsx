@@ -536,7 +536,14 @@ export function AdmissionDecisionPage() {
             setSelectedAppForDecision(null);
           }}
           application={selectedAppForDecision}
-          initialDecision={selectedAppForDecision}
+          initialDecision={
+            selectedAppForDecision.decision ||
+            selectedAppForDecision.admission_decisions ||
+            (selectedAppForDecision.decisionStatus &&
+            selectedAppForDecision.decisionStatus !== 'pending'
+              ? selectedAppForDecision
+              : null)
+          }
           onSuccess={async () => {
             toast.success('Decision recorded successfully');
             refreshAll();
