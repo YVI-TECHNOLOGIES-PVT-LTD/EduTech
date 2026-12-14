@@ -10,6 +10,8 @@ const ALLOWED_MIME_TYPES = new Set([
   'application/pdf',
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   // Images
   'image/jpeg',
   'image/png',
@@ -50,6 +52,8 @@ const ALLOWED_EXTENSIONS = new Set([
   'pdf',
   'doc',
   'docx',
+  'ppt',
+  'pptx',
   // Images
   'jpg',
   'jpeg',
@@ -173,6 +177,26 @@ export function detectLearningActivityBufferMimeType(buffer: Buffer): string | n
     return 'video/webm';
   }
 
+  // OOXML Office Documents (.docx, .pptx): ZIP local file header PK\x03\x04
+  if (buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04) {
+    return 'application/zip';
+  }
+
+  // Legacy OLE2 Office Documents (.doc, .ppt): D0 CF 11 E0 A1 B1 1A E1
+  if (
+    buffer.length >= 8 &&
+    buffer[0] === 0xd0 &&
+    buffer[1] === 0xcf &&
+    buffer[2] === 0x11 &&
+    buffer[3] === 0xe0 &&
+    buffer[4] === 0xa1 &&
+    buffer[5] === 0xb1 &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0xe1
+  ) {
+    return 'application/x-ole-storage';
+  }
+
   // Plain Text / Source Code / JSON: Check if first 512 bytes are valid readable UTF-8 text
   const checkLen = Math.min(buffer.length, 512);
   let isText = true;
@@ -219,6 +243,16 @@ export function validateLearningActivityFileBufferSignature(file: Express.Multer
   if (['png', 'jpg', 'jpeg', 'webp'].includes(ext || '') && !detected.startsWith('image/')) {
     throw new LearningActivityValidationError(
       `File "${file.originalname}" is corrupted or contains spoofed image magic bytes.`,
+    );
+  }
+  if (['docx', 'pptx'].includes(ext || '') && detected !== 'application/zip') {
+    throw new LearningActivityValidationError(
+      `File "${file.originalname}" is corrupted or does not match a valid Office Open XML (.${ext}) archive.`,
+    );
+  }
+  if (['doc', 'ppt'].includes(ext || '') && detected !== 'application/x-ole-storage') {
+    throw new LearningActivityValidationError(
+      `File "${file.originalname}" is corrupted or does not match a valid Office (.${ext}) document.`,
     );
   }
 }

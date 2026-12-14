@@ -34,6 +34,7 @@ import {
   formatDateTimeShort,
   formatFileSize,
 } from '../components/LearningActivityBadges';
+import { MediaPreviewPlayer } from '../components/MediaPreviewPlayer';
 import {
   BookOpenCheck,
   CalendarClock,
@@ -42,6 +43,7 @@ import {
   Clock,
   Download,
   Edit3,
+  Eye,
   FileCode,
   FileText,
   History,
@@ -89,6 +91,13 @@ export const TeacherLearningActivitiesPage: React.FC = () => {
   // Late extension modal state
   const [lateExtendTarget, setLateExtendTarget] = useState<LearningActivityDto | null>(null);
   const [lateExtendInput, setLateExtendInput] = useState<string>('');
+  const [previewFile, setPreviewFile] = useState<{
+    fileName: string;
+    mimeType: string;
+    fileSizeBytes: number;
+    url: string;
+  } | null>(null);
+  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
 
   // Form state for create / edit
   const [facultyAssignmentId, setFacultyAssignmentId] = useState<string>('');
@@ -373,6 +382,28 @@ export const TeacherLearningActivitiesPage: React.FC = () => {
       setReviewTarget(null);
     } catch (err: any) {
       toast.error(err?.data?.message || 'Failed to save review.');
+    }
+  };
+
+  const handlePreviewFile = async (file: {
+    submission_file_id: string;
+    original_file_name: string;
+    mime_type: string;
+    file_size_bytes: number;
+  }) => {
+    setPreviewLoadingId(file.submission_file_id);
+    try {
+      const res = await getDownloadUrl(file.submission_file_id).unwrap();
+      setPreviewFile({
+        fileName: file.original_file_name,
+        mimeType: file.mime_type || '',
+        fileSizeBytes: file.file_size_bytes,
+        url: res.download_url,
+      });
+    } catch (err: any) {
+      toast.error(err?.data?.message || 'Failed to load file preview.');
+    } finally {
+      setPreviewLoadingId(null);
     }
   };
 
@@ -761,15 +792,27 @@ export const TeacherLearningActivitiesPage: React.FC = () => {
                   {sub.files.length > 0 && (
                     <div className="mt-3 flex flex-wrap gap-2">
                       {sub.files.map((file) => (
-                        <Button
-                          key={file.submission_file_id}
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleDownloadFile(file.submission_file_id)}
-                        >
-                          <Download className="mr-1.5 h-3.5 w-3.5" />
-                          {file.original_file_name} ({formatFileSize(file.file_size_bytes)})
-                        </Button>
+                        <div key={file.submission_file_id} className="flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={previewLoadingId === file.submission_file_id}
+                            onClick={() => handlePreviewFile(file)}
+                          >
+                            <Eye className="mr-1.5 h-3.5 w-3.5" />
+                            {previewLoadingId === file.submission_file_id
+                              ? 'Loading...'
+                              : 'Preview'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleDownloadFile(file.submission_file_id)}
+                          >
+                            <Download className="mr-1.5 h-3.5 w-3.5" />
+                            {file.original_file_name} ({formatFileSize(file.file_size_bytes)})
+                          </Button>
+                        </div>
                       ))}
                     </div>
                   )}
@@ -1139,6 +1182,84 @@ export const TeacherLearningActivitiesPage: React.FC = () => {
                 </Button>
               </div>
             </form>
+          </Card>
+        </div>
+      )}
+
+      {/* INLINE SUBMISSION FILE PREVIEW MODAL */}
+      {previewFile && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <Card className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+              <div>
+                <h3 className="text-sm font-semibold">{previewFile.fileName}</h3>
+                <p className="text-xs text-muted-foreground">
+                  {formatFileSize(previewFile.fileSizeBytes)}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={previewFile.url}
+                  download={previewFile.fileName}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium hover:bg-muted"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download
+                </a>
+                <Button size="sm" variant="outline" onClick={() => setPreviewFile(null)}>
+                  Close
+                </Button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-auto rounded-md bg-muted/30 p-2">
+              {previewFile.mimeType.startsWith('image/') ||
+              /\.(png|jpe?g|webp|gif)$/i.test(previewFile.fileName) ? (
+                <div className="flex items-center justify-center">
+                  <img
+                    src={previewFile.url}
+                    alt={previewFile.fileName}
+                    className="max-h-[72vh] w-auto rounded object-contain"
+                  />
+                </div>
+              ) : previewFile.mimeType === 'application/pdf' ||
+                /\.pdf$/i.test(previewFile.fileName) ? (
+                <iframe
+                  src={previewFile.url}
+                  title={previewFile.fileName}
+                  className="h-[72vh] w-full rounded border bg-white"
+                />
+              ) : previewFile.mimeType.startsWith('video/') ||
+                previewFile.mimeType.startsWith('audio/') ||
+                /\.(mp4|webm|mov|mp3|wav|m4a|ogg)$/i.test(previewFile.fileName) ? (
+                <MediaPreviewPlayer
+                  fileName={previewFile.fileName}
+                  mimeType={previewFile.mimeType}
+                  fileSizeBytes={previewFile.fileSizeBytes}
+                  downloadUrl={previewFile.url}
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center gap-3 py-12 text-center text-xs text-muted-foreground">
+                  <FileText className="h-10 w-10 opacity-50" />
+                  <p>
+                    Inline browser preview is not available for{' '}
+                    <strong>{previewFile.fileName}</strong>.
+                  </p>
+                  <a
+                    href={previewFile.url}
+                    download={previewFile.fileName}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-4 text-xs font-medium text-primary-foreground"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Download File
+                  </a>
+                </div>
+              )}
+            </div>
           </Card>
         </div>
       )}

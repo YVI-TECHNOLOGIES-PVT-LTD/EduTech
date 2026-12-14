@@ -478,13 +478,13 @@ export const StudentLearningActivitiesPage: React.FC = () => {
                       />
                       <div>
                         <label className="mb-1 block text-xs font-medium">
-                          Attachments (up to 5 files · PDF, Video, Audio, Code, Images · max 10MB
-                          each)
+                          Attachments (up to 5 files · PDF, DOC, DOCX, PPT, PPTX, Video, Audio,
+                          Code, Images · max 10MB each)
                         </label>
                         <input
                           type="file"
                           multiple
-                          accept=".pdf,.jpg,.jpeg,.png,.webp,.mp4,.webm,.mov,.mp3,.wav,.m4a,.txt,.py,.js,.ts,.java,.cpp,.html,.css,.json,.sql"
+                          accept=".pdf,.doc,.docx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.mp4,.webm,.mov,.mp3,.wav,.m4a,.txt,.py,.js,.ts,.java,.cpp,.html,.css,.json,.sql"
                           onChange={handleFileChange}
                           className="text-xs"
                         />

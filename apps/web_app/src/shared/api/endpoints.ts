@@ -178,6 +178,8 @@ export const ENDPOINTS = {
       `/v1/learning-activities/parent/children/${childId}/activities`,
     PARENT_CHILD_ACTIVITY_BY_ID: (childId: string, activityId: string) =>
       `/v1/learning-activities/parent/children/${childId}/activities/${activityId}`,
+    PARENT_CHILD_ACTIVITY_SUBMIT: (childId: string, activityId: string) =>
+      `/v1/learning-activities/parent/children/${childId}/activities/${activityId}/submit`,
     PARENT_CHILD_FILE_DOWNLOAD: (childId: string, fileId: string) =>
       `/v1/learning-activities/parent/children/${childId}/files/${fileId}/download`,
     ADMIN_OVERVIEW: '/v1/learning-activities/admin/overview',

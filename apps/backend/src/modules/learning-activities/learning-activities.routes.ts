@@ -68,7 +68,7 @@ studentRouter.post(
 studentRouter.get('/files/:fileId/download', LearningActivitiesController.downloadStudentFile);
 learningActivitiesRouter.use('/student', studentRouter);
 
-// ─── PARENT LEARNING ACTIVITY MONITORING ROUTES (STRICT READ-ONLY) ──────────
+// ─── PARENT LEARNING ACTIVITY MONITORING & SUBMISSION ROUTES ──────────────────
 const parentRouter = Router();
 parentRouter.use(LearningActivitiesPolicy.requireParentRole());
 parentRouter.get(
@@ -82,6 +82,11 @@ parentRouter.get(
 parentRouter.get(
   '/children/:childId/activities/:activityId',
   LearningActivitiesController.getParentChildActivityDetail,
+);
+parentRouter.post(
+  '/children/:childId/activities/:activityId/submit',
+  handleMultipartUpload,
+  LearningActivitiesController.submitParentChildProject,
 );
 parentRouter.get(
   '/children/:childId/files/:fileId/download',

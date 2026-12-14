@@ -895,6 +895,34 @@ export class LearningActivitiesService {
     files: Express.Multer.File[],
   ) {
     const student = await this.requireStudentContext(orgId, userId);
+    return this.submitProjectAttemptForStudent(orgId, student, activityId, textContent, files);
+  }
+
+  static async submitParentChildProjectAttempt(
+    orgId: string,
+    parentUserId: string,
+    childId: string,
+    activityId: string,
+    textContent: string | null,
+    files: Express.Multer.File[],
+    parentEmail?: string | null,
+  ) {
+    const child = await this.requireLinkedChild(orgId, parentUserId, childId, parentEmail);
+    return this.submitProjectAttemptForStudent(orgId, child, activityId, textContent, files);
+  }
+
+  private static async submitProjectAttemptForStudent(
+    orgId: string,
+    student: {
+      student_id: string;
+      enrollment_id: string | null;
+      section_id: string | null;
+      full_name: string;
+    },
+    activityId: string,
+    textContent: string | null,
+    files: Express.Multer.File[],
+  ) {
     if (!student.enrollment_id || !student.section_id) {
       throw new LearningActivityForbiddenError(
         'Active section enrollment is required before submitting activities.',
@@ -1112,11 +1140,7 @@ export class LearningActivitiesService {
       child.student_id,
     );
     return {
-      activity: {
-        ...enriched,
-        can_submit: false,
-        submission_block_reason: 'Parent portal is read-only.',
-      },
+      activity: enriched,
       attempts,
     };
   }
