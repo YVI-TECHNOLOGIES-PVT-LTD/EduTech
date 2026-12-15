@@ -242,7 +242,7 @@ export function NotificationCenter() {
             {/* Footer */}
             <div className="p-3 border-t border-border bg-muted/10 text-center">
               <span className="text-xs text-muted-foreground font-medium">
-                EduTrack ERP Notification Center
+                EduLyf ERP Notification Center
               </span>
             </div>
           </motion.div>

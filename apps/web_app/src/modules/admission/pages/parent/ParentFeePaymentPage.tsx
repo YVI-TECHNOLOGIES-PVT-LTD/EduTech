@@ -257,7 +257,7 @@ export function ParentFeePaymentPage() {
             <div className="flex items-start justify-between border-b border-border pb-4">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600">
-                  {q1Receipt.org_name || 'EduLyfe School'} • Official Tuition Receipt
+                  {q1Receipt.org_name || 'EduLyf School'} • Official Tuition Receipt
                 </span>
                 <h3 className="text-lg font-black text-foreground mt-0.5">
                   {q1Receipt.receipt_number || q1Receipt.receipt_no}
@@ -1411,7 +1411,7 @@ export function ParentFeePaymentPage() {
                   <span className="font-bold text-foreground">Issued By:</span>{' '}
                   {currentReceipt?.org_name ||
                     currentFee?.org_name ||
-                    'EduTrack International Admissions Desk'}
+                    'EduLyf International Admissions Desk'}
                 </p>
               </div>
             </div>

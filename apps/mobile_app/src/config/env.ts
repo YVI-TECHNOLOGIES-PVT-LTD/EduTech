@@ -164,7 +164,7 @@ export const ENV = {
   PARENT_WEB_URL: getParentWebUrl(),
   RAZORPAY_KEY_ID: process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || '',
   ENVIRONMENT: envType,
-  APP_NAME: process.env.EXPO_PUBLIC_APP_NAME || 'EduLyfe',
+  APP_NAME: process.env.EXPO_PUBLIC_APP_NAME || 'EduLyf',
   ENABLE_LOGGING: isProd
     ? process.env.EXPO_PUBLIC_ENABLE_LOGGING === 'true'
     : process.env.EXPO_PUBLIC_ENABLE_LOGGING !== 'false',

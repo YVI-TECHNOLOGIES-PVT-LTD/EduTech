@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ROUTES } from '../../src/constants/routes';
+import { BRAND_ASSETS } from '../../src/constants/brand';
 
 export default function SplashScreen() {
   const router = useRouter();
@@ -40,10 +41,10 @@ export default function SplashScreen() {
         {/* Top Header Logo Bar */}
         <View className="items-center mt-6">
           <Image
-            source={require('../../src/assets/brand/edulyfe-logo-horizontal-reversed.png')}
+            source={BRAND_ASSETS.horizontalReversed}
             style={{ width: 190, height: 54 }}
             resizeMode="contain"
-            accessibilityLabel="EduLyfe"
+            accessibilityLabel="EduLyf"
           />
         </View>
 

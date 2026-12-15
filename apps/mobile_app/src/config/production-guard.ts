@@ -177,7 +177,7 @@ export function enforceProductionGuard(apiUrl: string, wsUrl?: string): void {
   if (!apiCheck.isValid) {
     throw new Error(
       `[CRITICAL PRODUCTION BUILD GUARD FAILURE]\n${apiCheck.error}\n` +
-        `The EduTrack Android APK must connect exclusively to https://${VERIFIED_PRODUCTION_HOST}/api.`,
+        `The EduLyf Android APK must connect exclusively to https://${VERIFIED_PRODUCTION_HOST}/api.`,
     );
   }
 

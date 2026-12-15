@@ -60,13 +60,13 @@ export const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
   studentId,
   studentChargeDueId,
   dueIds,
-  name = 'EduTrack ERP',
+  name = 'EduLyf ERP',
   description = 'Fee Payment Checkout',
   receipt,
   notes,
   prefill = {
     name: 'Student Parent',
-    email: 'parent@edutrack.edu',
+    email: 'parent@edulyf.edu',
     contact: '+91 9876543210',
   },
   buttonText,
@@ -223,24 +223,24 @@ export const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
               if (data.status === 'committed' && data.ledger_updated) {
                 // Production ERP committed payment
                 setStatus('committed');
-                toast.success('Payment committed to EduTrack ledger!');
+                toast.success('Payment committed to EduLyf ledger!');
                 setPaymentResult({
                   orderId: response.razorpay_order_id,
                   paymentId: response.razorpay_payment_id,
                   receiptNumber:
                     data.receipt_number || data.receipt?.receipt_number || data.receipt?.receipt_no,
                   transactionId: data.transaction_id,
-                  message: 'Payment committed to EduTrack ledger',
+                  message: 'Payment committed to EduLyf ledger',
                   isDemo: false,
                 });
               } else {
                 // Standalone Sandbox Demo payment
                 setStatus('demo_verified');
-                toast.info('Gateway payment verified — demo only; EduTrack ledger not updated.');
+                toast.info('Gateway payment verified — demo only; EduLyf ledger not updated.');
                 setPaymentResult({
                   orderId: response.razorpay_order_id,
                   paymentId: response.razorpay_payment_id,
-                  message: 'Gateway payment verified — demo only; EduTrack ledger not updated.',
+                  message: 'Gateway payment verified — demo only; EduLyf ledger not updated.',
                   isDemo: true,
                 });
               }
@@ -308,13 +308,13 @@ export const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
     }
   };
 
-  // State A: Committed to EduTrack Ledger
+  // State A: Committed to EduLyf Ledger
   if (status === 'committed' && paymentResult) {
     return (
       <div className="inline-flex flex-col sm:flex-row items-start sm:items-center gap-2 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-800/60 text-xs shadow-sm">
         <div className="flex items-center gap-1.5 font-semibold">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-          <span>Payment committed to EduTrack</span>
+          <span>Payment committed to EduLyf</span>
         </div>
         <div className="text-emerald-700 dark:text-emerald-300 font-mono text-[11px]">
           Ref: {paymentResult.paymentId}
@@ -338,7 +338,7 @@ export const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
           <span>Gateway payment verified</span>
         </div>
         <span className="text-indigo-600 dark:text-indigo-300 italic text-[11px]">
-          (Demo only; EduTrack ledger not updated)
+          (Demo only; EduLyf ledger not updated)
         </span>
         <div className="text-indigo-700 dark:text-indigo-300 font-mono text-[11px]">
           Payment ID: {paymentResult.paymentId}

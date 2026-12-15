@@ -12,6 +12,7 @@
     "build": "turbo run build",
     "build:api": "pnpm --filter @edutrack/api... run build",
     "build:web": "pnpm --filter @edutrack/web... run build",
+    "build:apk:mobile": "pnpm --filter @edutrack/mobile run build:apk:mobile",
     "lint": "turbo run lint --force",
     "test": "turbo run test",
     "test:api": "newman run postman/collections/common.collection.json -e postman/environments/development.postman_environment.template.json",

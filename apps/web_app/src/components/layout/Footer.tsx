@@ -79,7 +79,7 @@ export function Footer() {
             <Link to="/" className="flex items-center gap-3 mb-6 group">
               <img
                 src="/brand/edulyfe-symbol-reversed.png"
-                alt="EduLyfe ERP"
+                alt="EduLyf ERP"
                 className="w-10 h-10 object-contain"
               />
               <div>

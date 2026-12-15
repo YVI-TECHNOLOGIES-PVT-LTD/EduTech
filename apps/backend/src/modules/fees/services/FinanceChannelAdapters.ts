@@ -1,5 +1,8 @@
 import { NotificationService } from '../../notifications/services/notification.service';
-import { notification_category, notification_priority } from '../../notifications/dto/notification.dto';
+import {
+  notification_category,
+  notification_priority,
+} from '../../notifications/dto/notification.dto';
 import { logger } from '../../../utils/logger';
 
 export type NotificationChannel = 'in_app' | 'email' | 'sms' | 'whatsapp';
@@ -38,7 +41,7 @@ export class FinanceChannelAdapters {
     // 1. In-App: Backed by durable PostgreSQL notifications table + WebSocket server
     const inAppStatus: ChannelHealthStatus = {
       channel: 'in_app',
-      provider: 'EduTrack Realtime & PostgreSQL',
+      provider: 'EduLyf Realtime & PostgreSQL',
       status: 'operational',
       description: 'Durable in-app notification bell and WebSocket broadcast are operational.',
       lastChecked: now,
@@ -52,7 +55,11 @@ export class FinanceChannelAdapters {
     );
     const emailStatus: ChannelHealthStatus = {
       channel: 'email',
-      provider: process.env.SENDGRID_API_KEY ? 'SendGrid' : (process.env.SMTP_HOST ? 'SMTP Gateway' : 'None Configured'),
+      provider: process.env.SENDGRID_API_KEY
+        ? 'SendGrid'
+        : process.env.SMTP_HOST
+          ? 'SMTP Gateway'
+          : 'None Configured',
       status: hasEmailCreds ? 'operational' : 'missing_credentials',
       description: hasEmailCreds
         ? 'Email provider credentials configured for tenant dispatch.'
@@ -68,7 +75,11 @@ export class FinanceChannelAdapters {
     );
     const smsStatus: ChannelHealthStatus = {
       channel: 'sms',
-      provider: process.env.TWILIO_ACCOUNT_SID ? 'Twilio SMS' : (process.env.FAST2SMS_API_KEY ? 'Fast2SMS' : 'None Configured'),
+      provider: process.env.TWILIO_ACCOUNT_SID
+        ? 'Twilio SMS'
+        : process.env.FAST2SMS_API_KEY
+          ? 'Fast2SMS'
+          : 'None Configured',
       status: hasSmsCreds ? 'operational' : 'missing_credentials',
       description: hasSmsCreds
         ? 'SMS gateway credentials configured.'
@@ -78,8 +89,7 @@ export class FinanceChannelAdapters {
 
     // 4. WhatsApp: Inspect WhatsApp Business API configuration
     const hasWhatsappCreds = !!(
-      process.env.WHATSAPP_API_TOKEN ||
-      process.env.TWILIO_WHATSAPP_NUMBER
+      process.env.WHATSAPP_API_TOKEN || process.env.TWILIO_WHATSAPP_NUMBER
     );
     const whatsappStatus: ChannelHealthStatus = {
       channel: 'whatsapp',
@@ -114,7 +124,7 @@ export class FinanceChannelAdapters {
       contactPhone?: string | null;
       priority?: notification_priority;
       metadata?: Record<string, any>;
-    }
+    },
   ): Promise<DispatchResult> {
     const timestamp = new Date().toISOString();
 

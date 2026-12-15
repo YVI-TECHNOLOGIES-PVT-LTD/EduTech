@@ -226,7 +226,7 @@ razorpayRouter.post('/create-order', authenticate, async (req: Request, res: Res
     const notes = {
       ...(req.body.notes || {}),
       mode: 'sandbox_demo',
-      demo_notice: 'Gateway payment verified — demo only; EduTrack ledger not updated.',
+      demo_notice: 'Gateway payment verified — demo only; EduLyf ledger not updated.',
     };
 
     let orderId: string;
@@ -298,7 +298,7 @@ razorpayRouter.post('/create-order', authenticate, async (req: Request, res: Res
       currency: orderCurrency,
       key_id: keyId,
       is_demo: true,
-      notice: 'Gateway payment verified — demo only; EduTrack ledger not updated.',
+      notice: 'Gateway payment verified — demo only; EduLyf ledger not updated.',
     });
   } catch (error: any) {
     const status = error.response?.status || error.statusCode || error.status;
@@ -635,7 +635,7 @@ razorpayRouter.post('/verify-payment', async (req: Request, res: Response) => {
           status: 'committed',
           is_demo: false,
           ledger_updated: true,
-          message: 'Payment verified and committed to EduTrack ledger',
+          message: 'Payment verified and committed to EduLyf ledger',
           order_id: orderId,
           payment_id: paymentId,
           transaction_id: localTx.payment_transaction_id,
@@ -955,7 +955,7 @@ razorpayRouter.post('/verify-payment', async (req: Request, res: Response) => {
         status: 'committed',
         is_demo: false,
         ledger_updated: true,
-        message: 'Payment verified and committed to EduTrack ledger',
+        message: 'Payment verified and committed to EduLyf ledger',
         order_id: orderId,
         payment_id: paymentId,
         transaction_id: committedResult.transaction.payment_transaction_id,
@@ -977,7 +977,7 @@ razorpayRouter.post('/verify-payment', async (req: Request, res: Response) => {
       status: 'demo_verified',
       is_demo: true,
       ledger_updated: false,
-      message: 'Gateway payment verified — demo only; EduTrack ledger not updated.',
+      message: 'Gateway payment verified — demo only; EduLyf ledger not updated.',
       order_id: orderId,
       payment_id: paymentId,
       amount: gatewayPayment.amount,
@@ -1140,7 +1140,7 @@ razorpayRouter.get(
         <html>
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>Order Not Found - EduTrack ERP</title>
+          <title>Order Not Found - EduLyf ERP</title>
           <style>
             body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #0f172a; color: #f8fafc; }
             .card { background: #1e293b; padding: 32px; border-radius: 20px; max-width: 400px; text-align: center; border: 1px solid #334155; }
@@ -1153,7 +1153,7 @@ razorpayRouter.get(
           <div class="card">
             <h2>Payment Order Not Found</h2>
             <p>The requested fee payment order could not be located or has expired.</p>
-            <a href="edutrack://parent/fees">Return to EduTrack App</a>
+            <a href="edutrack://parent/fees">Return to EduLyf App</a>
           </div>
         </body>
         </html>
@@ -1200,7 +1200,7 @@ razorpayRouter.get(
         <html>
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>Payment Settled - EduTrack ERP</title>
+          <title>Payment Settled - EduLyf ERP</title>
           <style>
             body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #0f172a; color: #f8fafc; padding: 20px; box-sizing: border-box; }
             .card { background: #1e293b; padding: 32px; border-radius: 24px; max-width: 440px; width: 100%; text-align: center; border: 1px solid #334155; box-shadow: 0 20px 40px rgba(0,0,0,0.5); }
@@ -1225,7 +1225,7 @@ razorpayRouter.get(
               <div class="row"><span class="label">Obligation:</span><span class="val">${termName}</span></div>
               <div class="row"><span class="label">Transaction Ref:</span><span class="val">${txReference}</span></div>
             </div>
-            <a class="btn" href="edutrack://parent/fees?status=success&txId=${latestTx.payment_transaction_id}">Return to EduTrack App</a>
+            <a class="btn" href="edutrack://parent/fees?status=success&txId=${latestTx.payment_transaction_id}">Return to EduLyf App</a>
           </div>
         </body>
         </html>
@@ -1239,7 +1239,7 @@ razorpayRouter.get(
       <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>EduTrack ERP - Secure Fee Checkout</title>
+        <title>EduLyf ERP - Secure Fee Checkout</title>
         ${!isSimulation ? '<script src="https://checkout.razorpay.com/v1/checkout.js"></script>' : ''}
         <style>
           * { box-sizing: border-box; }
@@ -1393,7 +1393,7 @@ razorpayRouter.get(
             <div class="header">
               <div class="logo">E</div>
               <div class="title-box">
-                <h1>EduTrack ERP</h1>
+                <h1>EduLyf ERP</h1>
                 <p>Parent Payment Gateway</p>
               </div>
             </div>
@@ -1462,7 +1462,7 @@ razorpayRouter.get(
               <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">Transaction:</span><span id="succ-tx" style="font-family:monospace; color:#cbd5e1;">-</span></div>
             </div>
             <a id="return-app-btn" class="btn-primary" href="edutrack://parent/fees?status=success">
-              Return to EduTrack App
+              Return to EduLyf App
             </a>
           </div>
 
@@ -1495,7 +1495,7 @@ razorpayRouter.get(
               key: "${keyId}",
               amount: ${amountInPaise},
               currency: "${currency}",
-              name: "EduTrack ERP",
+              name: "EduLyf ERP",
               description: "Fee Payment - ${studentName}",
               order_id: "${gatewayOrderId}",
               prefill: {
@@ -1507,7 +1507,7 @@ razorpayRouter.get(
               handler: async function (response) {
                 showView('status-view');
                 document.getElementById('status-title').innerText = 'Verifying Transaction...';
-                document.getElementById('status-desc').innerText = 'Cryptographically reconciling payment with EduTrack ledger...';
+                document.getElementById('status-desc').innerText = 'Cryptographically reconciling payment with EduLyf ledger...';
 
                 try {
                   const verifyRes = await fetch('/api/verify-payment', {

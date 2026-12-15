@@ -100,7 +100,7 @@ export class ChatbotLlmService {
         .join('\n');
 
       const systemInstruction = `
-You are the official AI Admission & Information Assistant for ${schoolName}, powered by EduTrack ERP.
+You are the official AI Admission & Information Assistant for ${schoolName}, powered by EduLyf ERP.
 
 CORE OBJECTIVES:
 1. Provide warm, accurate, and concise answers to prospective parents and students.

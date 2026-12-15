@@ -315,7 +315,7 @@ export async function runFinanceOperationsTests() {
   try {
     const overviewCsv = await FinanceOperationsService.exportCSV(validTenant, 'overview');
     assert.ok(
-      overviewCsv.includes('# EduTrack ERP — Finance Operations & Executive Insights Export'),
+      overviewCsv.includes('# EduLyf ERP — Finance Operations & Executive Insights Export'),
     );
     assert.ok(overviewCsv.includes('# Export Type: OVERVIEW'));
     assert.ok(overviewCsv.includes('Total Successful Collections'));
