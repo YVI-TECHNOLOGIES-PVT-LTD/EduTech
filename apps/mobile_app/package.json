@@ -4,6 +4,8 @@
   "main": "index.js",
   "scripts": {
     "build": "tsc --noEmit",
+    "build:apk": "node scripts/verify-production-build.js && cd android && NODE_ENV=production ./gradlew assembleRelease",
+    "build:apk:mobile": "npm run build:apk",
     "start": "expo start",
     "start:lan": "expo start --host lan",
     "start:tunnel": "expo start --tunnel",
