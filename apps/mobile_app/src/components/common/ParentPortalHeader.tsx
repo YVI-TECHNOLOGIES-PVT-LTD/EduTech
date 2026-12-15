@@ -1,10 +1,11 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Platform, StatusBar } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Platform, StatusBar, Image } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Feather, Ionicons } from '@expo/vector-icons';
+import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DESIGN_TOKENS } from '../../theme/tokens/designTokens';
 import { useTheme } from '../../theme';
+import { BRAND_ASSETS } from '../../constants/brand';
 
 export interface ParentPortalHeaderProps {
   title?: string;
@@ -82,7 +83,12 @@ export const ParentPortalHeader: React.FC<ParentPortalHeaderProps> = ({
           {showLogo ? (
             <View style={styles.brandRow}>
               <View style={styles.brandLogo}>
-                <Ionicons name="school" size={20} color="#FFFFFF" />
+                <Image
+                  source={BRAND_ASSETS.symbolReversed}
+                  style={{ width: 24, height: 24 }}
+                  resizeMode="contain"
+                  accessibilityLabel="EduLyf"
+                />
               </View>
               <View>
                 <Text
@@ -162,7 +168,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 14,
-    backgroundColor: DESIGN_TOKENS.colors.primary,
+    backgroundColor: '#12305E',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,

@@ -96,7 +96,7 @@ export const Footer: React.FC = () => {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12 pt-8 border-t border-white/10 text-center text-emerald-100/50">
-        <p>© 2026 EduTrack ERP. All rights reserved.</p>
+        <p>© 2026 EduLyf ERP. All rights reserved.</p>
       </div>
     </footer>
   );

@@ -691,7 +691,7 @@ export const MyFees: React.FC = () => {
           <div className="text-center pb-4 border-b-2 border-black">
             <h1 className="text-xl font-bold uppercase">Official Student Fee Statement</h1>
             <p className="text-xs text-gray-600">
-              EduTrack Institutional Financial Management System
+              EduLyf Institutional Financial Management System
             </p>
           </div>
 
@@ -956,7 +956,7 @@ export const MyFees: React.FC = () => {
                     ? selectedDuesList.map((d: any) => d.due_id)
                     : undefined
                 }
-                name="EduTrack Institutional Fees"
+                name="EduLyf Institutional Fees"
                 description={
                   selectedDuesList.length > 1
                     ? `Combined Fee Payment (${selectedDuesList.length} terms)`
@@ -1018,7 +1018,7 @@ export const MyFees: React.FC = () => {
             >
               <div className="text-center pb-3 border-b border-slate-200 dark:border-slate-700">
                 <h2 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white">
-                  EduTrack Institutional Fee Receipt
+                  EduLyf Institutional Fee Receipt
                 </h2>
                 <p className="text-[10px] text-slate-400">
                   Date: {new Date(selectedReceipt.receipt_date).toLocaleString()} • Type:{' '}

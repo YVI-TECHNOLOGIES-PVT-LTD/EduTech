@@ -391,7 +391,7 @@ export class AdmissionPaymentService {
     const contactName = lead?.contact_name || null;
     const contactPhone = lead?.contact_phone || null;
     const contactEmail = lead?.contact_email || null;
-    const orgName = (app as any).organizations?.org_name || 'EduTrack Academy';
+    const orgName = (app as any).organizations?.org_name || 'EduLyf Academy';
 
     const effectivePaymentId = payment?.payment_id || app.application_id;
     const effectiveAmount = payment ? Number(payment.amount) : applicationFee + processingFee;

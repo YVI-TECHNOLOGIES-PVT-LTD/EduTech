@@ -1,10 +1,11 @@
 import React from 'react';
-import { View, Text, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity, Image } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../src/components/ui/templates/ScreenWrapper';
 import { useAuthStore } from '../../src/stores/auth.store';
 import { ROUTES } from '../../src/constants/routes';
+import { BRAND_ASSETS } from '../../src/constants/brand';
 
 export default function DashboardScreen() {
   const router = useRouter();
@@ -102,7 +103,12 @@ export default function DashboardScreen() {
         <View className="bg-[#312e81] rounded-3xl p-5 mb-6 flex-row items-center justify-between shadow-lg shadow-indigo-900/30">
           <View className="flex-row items-center flex-1 mr-3">
             <View className="w-14 h-14 bg-white rounded-2xl items-center justify-center mr-4 shadow-sm">
-              <Ionicons name="school" size={30} color="#312e81" />
+              <Image
+                source={BRAND_ASSETS.symbolColor}
+                style={{ width: 34, height: 34 }}
+                resizeMode="contain"
+                accessibilityLabel="EduLyf"
+              />
             </View>
             <View className="flex-1">
               <Text className="text-xs font-semibold text-indigo-200">Academic Year 2026-27</Text>

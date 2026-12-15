@@ -994,7 +994,7 @@ export const GENERAL_NAVIGATION: NavigationGroup[] = [
   {
     id: 'general_main',
     title: 'Workspace',
-    contextLabel: 'EDUTRACK ERP',
+    contextLabel: 'EDULYF ERP',
     items: [
       { id: 'gen_dashboard', title: 'Dashboard', url: '/app/dashboard', icon: LayoutDashboard },
       {

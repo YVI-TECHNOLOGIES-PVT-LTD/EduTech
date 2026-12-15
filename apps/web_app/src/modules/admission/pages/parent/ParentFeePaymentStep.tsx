@@ -277,7 +277,7 @@ export const ParentFeePaymentStep: React.FC<ParentFeePaymentStepProps> = ({
       : '');
 
   const institutionName =
-    feeDetails.org_name || formData?.school_name || 'EduTrack Partner Institution';
+    feeDetails.org_name || formData?.school_name || 'EduLyf Partner Institution';
 
   return (
     <div className="space-y-6 font-sans">
@@ -1075,8 +1075,8 @@ export const ParentFeePaymentStep: React.FC<ParentFeePaymentStepProps> = ({
                     </li>
                     <li>Collect your official physical institutional receipt.</li>
                     <li>
-                      Authorized staff will confirm the payment in EduTrack and update your
-                      admission record.
+                      Authorized staff will confirm the payment in EduLyf and update your admission
+                      record.
                     </li>
                   </ol>
                 </div>

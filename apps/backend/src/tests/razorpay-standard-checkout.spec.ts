@@ -110,7 +110,7 @@ export async function runRazorpayStandardCheckoutTests() {
       assert.strictEqual(res.data.is_demo, true);
       assert.strictEqual(
         res.data.notice,
-        'Gateway payment verified — demo only; EduTrack ledger not updated.'
+        'Gateway payment verified — demo only; EduLyf ledger not updated.',
       );
 
       liveOrderId = res.data.order_id;
@@ -184,7 +184,7 @@ export async function runRazorpayStandardCheckoutTests() {
         await axios.post(
           `${baseUrl}/api/razorpay/webhook`,
           { event: 'payment.captured', id: 'evt_test_123' },
-          { headers: { 'x-razorpay-signature': 'invalid_webhook_sig_hex' } }
+          { headers: { 'x-razorpay-signature': 'invalid_webhook_sig_hex' } },
         );
         assert.fail('Expected 400 for invalid signature');
       } catch (err: any) {
@@ -225,12 +225,16 @@ export async function runRazorpayStandardCheckoutTests() {
       assert.strictEqual(res.data.success, true);
 
       // Duplicate delivery test: Send exact same webhook payload again
-      const dupRes = await axios.post(`${baseUrl}/api/razorpay/webhook`, JSON.parse(webhookPayload), {
-        headers: {
-          'Content-Type': 'application/json',
-          'x-razorpay-signature': validWebhookSig,
+      const dupRes = await axios.post(
+        `${baseUrl}/api/razorpay/webhook`,
+        JSON.parse(webhookPayload),
+        {
+          headers: {
+            'Content-Type': 'application/json',
+            'x-razorpay-signature': validWebhookSig,
+          },
         },
-      });
+      );
 
       assert.strictEqual(dupRes.status, 200);
       assert.strictEqual(dupRes.data.success, true);
@@ -272,7 +276,9 @@ export async function runRazorpayStandardCheckoutTests() {
       let targetStudentId = '';
       let targetDueId = '';
 
-      const existingStudent = await prisma.students.findFirst({ select: { student_id: true, org_id: true } });
+      const existingStudent = await prisma.students.findFirst({
+        select: { student_id: true, org_id: true },
+      });
       if (existingStudent) {
         targetOrgId = existingStudent.org_id;
         targetStudentId = existingStudent.student_id;
@@ -642,12 +648,16 @@ export async function runRazorpayStandardCheckoutTests() {
           .update(Buffer.from(lateFailPayload, 'utf8'))
           .digest('hex');
 
-        const res = await axios.post(`${baseUrl}/api/razorpay/webhook`, JSON.parse(lateFailPayload), {
-          headers: {
-            'Content-Type': 'application/json',
-            'x-razorpay-signature': lateFailSig,
+        const res = await axios.post(
+          `${baseUrl}/api/razorpay/webhook`,
+          JSON.parse(lateFailPayload),
+          {
+            headers: {
+              'Content-Type': 'application/json',
+              'x-razorpay-signature': lateFailSig,
+            },
           },
-        });
+        );
 
         assert.strictEqual(res.status, 200);
 
@@ -772,13 +782,13 @@ export async function runRazorpayStandardCheckoutTests() {
 
         const foreignReceipt = await PaymentRepository.getReceiptDetails(
           '00000000-0000-0000-0000-999999999999',
-          committedTxId1
+          committedTxId1,
         );
         assert.strictEqual(foreignReceipt, null);
 
         const authorizedReceipt = await PaymentRepository.getReceiptDetails(
           targetOrgId,
-          committedTxId1
+          committedTxId1,
         );
         assert.ok(authorizedReceipt);
         assert.strictEqual(authorizedReceipt.payment_transaction_id, committedTxId1);
@@ -1007,14 +1017,17 @@ export async function runRazorpayStandardCheckoutTests() {
           assert.strictEqual(err.response?.status, 400);
           assert.ok(
             err.response?.data?.error === 'RAW_BODY_UNAVAILABLE' ||
-            err.response?.data?.error === 'VALIDATION_ERROR',
-            `Expected RAW_BODY_UNAVAILABLE or VALIDATION_ERROR, got ${err.response?.data?.error}`
+              err.response?.data?.error === 'VALIDATION_ERROR',
+            `Expected RAW_BODY_UNAVAILABLE or VALIDATION_ERROR, got ${err.response?.data?.error}`,
           );
         }
       });
 
       await test('[Audit 1.2] Webhook signature verification over original raw bytes with whitespace succeeds', async () => {
-        const formattedPayload = '{\n  "id": "evt_ws_' + Date.now() + '",\n  "event": "payment.captured",\n  "entity": "event"\n}';
+        const formattedPayload =
+          '{\n  "id": "evt_ws_' +
+          Date.now() +
+          '",\n  "event": "payment.captured",\n  "entity": "event"\n}';
         const genuineSig = crypto
           .createHmac('sha256', webhookSecret)
           .update(Buffer.from(formattedPayload, 'utf8'))
@@ -1022,7 +1035,11 @@ export async function runRazorpayStandardCheckoutTests() {
 
         // Verify service directly against original raw string bytes
         const isValid = RazorpayGatewayService.verifyWebhookSignature(formattedPayload, genuineSig);
-        assert.strictEqual(isValid, true, 'Original bytes with whitespace must verify successfully');
+        assert.strictEqual(
+          isValid,
+          true,
+          'Original bytes with whitespace must verify successfully',
+        );
 
         // HTTP endpoint: Send raw formatted string
         const res = await axios.post(`${baseUrl}/api/razorpay/webhook`, formattedPayload, {
@@ -1045,13 +1062,28 @@ export async function runRazorpayStandardCheckoutTests() {
 
         // Tamper 1: Re-ordered keys
         const reorderedPayload = '{"event":"payment.captured","id":"evt_order_' + Date.now() + '"}';
-        const isReorderedValid = RazorpayGatewayService.verifyWebhookSignature(reorderedPayload, signatureOverOriginal);
-        assert.strictEqual(isReorderedValid, false, 'Re-ordered keys must fail signature verification');
+        const isReorderedValid = RazorpayGatewayService.verifyWebhookSignature(
+          reorderedPayload,
+          signatureOverOriginal,
+        );
+        assert.strictEqual(
+          isReorderedValid,
+          false,
+          'Re-ordered keys must fail signature verification',
+        );
 
         // Tamper 2: Added whitespace
-        const whitespaceTampered = '{\n  "id": "evt_order_' + Date.now() + '",\n  "event": "payment.captured"\n}';
-        const isWhitespaceValid = RazorpayGatewayService.verifyWebhookSignature(whitespaceTampered, signatureOverOriginal);
-        assert.strictEqual(isWhitespaceValid, false, 'Altered whitespace must fail signature verification');
+        const whitespaceTampered =
+          '{\n  "id": "evt_order_' + Date.now() + '",\n  "event": "payment.captured"\n}';
+        const isWhitespaceValid = RazorpayGatewayService.verifyWebhookSignature(
+          whitespaceTampered,
+          signatureOverOriginal,
+        );
+        assert.strictEqual(
+          isWhitespaceValid,
+          false,
+          'Altered whitespace must fail signature verification',
+        );
 
         // HTTP endpoint: Sending re-ordered payload with original signature fails
         try {
@@ -1135,8 +1167,14 @@ export async function runRazorpayStandardCheckoutTests() {
           currency: 'INR',
         });
 
-        const sig1 = crypto.createHmac('sha256', keySecret).update(`${orderId1}|${payId1}`).digest('hex');
-        const sig2 = crypto.createHmac('sha256', keySecret).update(`${orderId2}|${payId2}`).digest('hex');
+        const sig1 = crypto
+          .createHmac('sha256', keySecret)
+          .update(`${orderId1}|${payId1}`)
+          .digest('hex');
+        const sig2 = crypto
+          .createHmac('sha256', keySecret)
+          .update(`${orderId2}|${payId2}`)
+          .digest('hex');
 
         // Launch both transactions concurrently against the real PostgreSQL database!
         const [res1, res2] = await Promise.allSettled([
@@ -1157,7 +1195,11 @@ export async function runRazorpayStandardCheckoutTests() {
 
         // Exactly one should succeed with 200, and one should fail with 409
         assert.strictEqual(successful.length, 1, 'Exactly one concurrent payment must commit');
-        assert.strictEqual(rejected.length, 1, 'The competing over-allocating transaction must be safely rejected');
+        assert.strictEqual(
+          rejected.length,
+          1,
+          'The competing over-allocating transaction must be safely rejected',
+        );
 
         const successRes = (successful[0] as PromiseFulfilledResult<any>).value;
         assert.strictEqual(successRes.status, 200);
@@ -1191,7 +1233,11 @@ export async function runRazorpayStandardCheckoutTests() {
         const rejectedTxRow: any[] = await prisma.$queryRaw`
           SELECT status, failure_code, gateway_response FROM payment_transactions WHERE payment_transaction_id = ${rejectedTxId}::uuid;
         `;
-        assert.strictEqual(rejectedTxRow[0].status, 'pending', 'Captured funds must NOT be marked failed');
+        assert.strictEqual(
+          rejectedTxRow[0].status,
+          'pending',
+          'Captured funds must NOT be marked failed',
+        );
         assert.strictEqual(rejectedTxRow[0].failure_code, 'EXCEEDS_REMAINING_DUE');
       });
 
@@ -1258,8 +1304,14 @@ export async function runRazorpayStandardCheckoutTests() {
           currency: 'INR',
         });
 
-        const sigA = crypto.createHmac('sha256', keySecret).update(`${orderIdA}|${payIdA}`).digest('hex');
-        const sigB = crypto.createHmac('sha256', keySecret).update(`${orderIdB}|${payIdB}`).digest('hex');
+        const sigA = crypto
+          .createHmac('sha256', keySecret)
+          .update(`${orderIdA}|${payIdA}`)
+          .digest('hex');
+        const sigB = crypto
+          .createHmac('sha256', keySecret)
+          .update(`${orderIdB}|${payIdB}`)
+          .digest('hex');
 
         // Run both concurrently
         const [resA, resB] = await Promise.all([
@@ -1381,12 +1433,16 @@ export async function runRazorpayStandardCheckoutTests() {
           .update(Buffer.from(authWebhookPayload, 'utf8'))
           .digest('hex');
 
-        const res = await axios.post(`${baseUrl}/api/razorpay/webhook`, JSON.parse(authWebhookPayload), {
-          headers: {
-            'Content-Type': 'application/json',
-            'x-razorpay-signature': authSig,
+        const res = await axios.post(
+          `${baseUrl}/api/razorpay/webhook`,
+          JSON.parse(authWebhookPayload),
+          {
+            headers: {
+              'Content-Type': 'application/json',
+              'x-razorpay-signature': authSig,
+            },
           },
-        });
+        );
 
         assert.strictEqual(res.status, 200);
         assert.strictEqual(res.data.data?.status, 'ignored');
@@ -1403,7 +1459,10 @@ export async function runRazorpayStandardCheckoutTests() {
           amount: 10000,
           currency: 'INR',
         });
-        const sigFail = crypto.createHmac('sha256', keySecret).update(`${rzpOrderIdFail}|${rzpPaymentIdFail}`).digest('hex');
+        const sigFail = crypto
+          .createHmac('sha256', keySecret)
+          .update(`${rzpOrderIdFail}|${rzpPaymentIdFail}`)
+          .digest('hex');
 
         try {
           await axios.post(`${baseUrl}/api/verify-payment`, {
@@ -1427,7 +1486,10 @@ export async function runRazorpayStandardCheckoutTests() {
           amount: 10000,
           currency: 'INR',
         });
-        const sigPending = crypto.createHmac('sha256', keySecret).update(`${rzpOrderIdPending}|${rzpPaymentIdPending}`).digest('hex');
+        const sigPending = crypto
+          .createHmac('sha256', keySecret)
+          .update(`${rzpOrderIdPending}|${rzpPaymentIdPending}`)
+          .digest('hex');
 
         try {
           await axios.post(`${baseUrl}/api/verify-payment`, {
@@ -1565,7 +1627,11 @@ export async function runRazorpayStandardCheckoutTests() {
         const allocationsInDb: any[] = await prisma.$queryRaw`
           SELECT * FROM payment_allocations WHERE payment_transaction_id = ${unallocatedTxId}::uuid;
         `;
-        assert.strictEqual(allocationsInDb.length, 0, 'Zero allocations must be committed on failure');
+        assert.strictEqual(
+          allocationsInDb.length,
+          0,
+          'Zero allocations must be committed on failure',
+        );
 
         // Verify due total allocation is strictly unchanged (still 800)
         const totalAllocated = await PaymentRepository.getTotalAllocatedForDue(unallocatedDueId);
@@ -1588,10 +1654,22 @@ export async function runRazorpayStandardCheckoutTests() {
           FROM payment_transactions WHERE payment_transaction_id = ${unallocatedTxId}::uuid;
         `;
         const gwResp = txInDb[0].gateway_response;
-        assert.strictEqual(txInDb[0].status, 'pending', 'Database status must be pending reconciliation');
+        assert.strictEqual(
+          txInDb[0].status,
+          'pending',
+          'Database status must be pending reconciliation',
+        );
         assert.strictEqual(gwResp.gateway_captured, true, 'Metadata must record gateway captured');
-        assert.strictEqual(gwResp.ledger_allocated, false, 'Metadata must record ledger NOT allocated');
-        assert.strictEqual(gwResp.reconciliation_required, true, 'Metadata must flag reconciliation required');
+        assert.strictEqual(
+          gwResp.ledger_allocated,
+          false,
+          'Metadata must record ledger NOT allocated',
+        );
+        assert.strictEqual(
+          gwResp.reconciliation_required,
+          true,
+          'Metadata must flag reconciliation required',
+        );
         assert.strictEqual(gwResp.reconciliation_reason, 'EXCEEDS_REMAINING_DUE');
       });
 
@@ -1681,12 +1759,16 @@ export async function runRazorpayStandardCheckoutTests() {
           .digest('hex');
 
         // Deliver duplicate webhook now
-        const res5 = await axios.post(`${baseUrl}/api/razorpay/webhook`, JSON.parse(webhookPayload5), {
-          headers: {
-            'Content-Type': 'application/json',
-            'x-razorpay-signature': sig5,
+        const res5 = await axios.post(
+          `${baseUrl}/api/razorpay/webhook`,
+          JSON.parse(webhookPayload5),
+          {
+            headers: {
+              'Content-Type': 'application/json',
+              'x-razorpay-signature': sig5,
+            },
           },
-        });
+        );
 
         assert.strictEqual(res5.status, 200);
         assert.strictEqual(res5.data.data?.status, 'processed');
@@ -1763,7 +1845,9 @@ export async function runRazorpayStandardCheckoutTests() {
         assert.ok(recoveryResult.recoveredCount >= 1, 'At least 1 stuck event must be recovered');
 
         // Verify event was transitioned to processed and transaction is success
-        const eventInDb: any = await PaymentRepository.findWebhookEventById(stuckRecord.payment_webhook_event_id);
+        const eventInDb: any = await PaymentRepository.findWebhookEventById(
+          stuckRecord.payment_webhook_event_id,
+        );
         assert.strictEqual(eventInDb.status, 'processed');
 
         const txInDb: any[] = await prisma.$queryRaw`
@@ -1903,12 +1987,16 @@ export async function runRazorpayStandardCheckoutTests() {
           .update(Buffer.from(lateFailPayload, 'utf8'))
           .digest('hex');
 
-        const res8 = await axios.post(`${baseUrl}/api/razorpay/webhook`, JSON.parse(lateFailPayload), {
-          headers: {
-            'Content-Type': 'application/json',
-            'x-razorpay-signature': sig8,
+        const res8 = await axios.post(
+          `${baseUrl}/api/razorpay/webhook`,
+          JSON.parse(lateFailPayload),
+          {
+            headers: {
+              'Content-Type': 'application/json',
+              'x-razorpay-signature': sig8,
+            },
           },
-        });
+        );
 
         assert.strictEqual(res8.status, 200);
         assert.strictEqual(res8.data.data?.status, 'ignored');
@@ -1960,15 +2048,19 @@ export async function runRazorpayStandardCheckoutTests() {
 
         // Submit with a different tenant header
         try {
-          await axios.post(`${baseUrl}/api/verify-payment`, {
-            razorpay_order_id: orderId9,
-            razorpay_payment_id: payId9,
-            razorpay_signature: sig9,
-          }, {
-            headers: {
-              'x-tenant-id': '00000000-0000-0000-0000-000000000999',
+          await axios.post(
+            `${baseUrl}/api/verify-payment`,
+            {
+              razorpay_order_id: orderId9,
+              razorpay_payment_id: payId9,
+              razorpay_signature: sig9,
             },
-          });
+            {
+              headers: {
+                'x-tenant-id': '00000000-0000-0000-0000-000000000999',
+              },
+            },
+          );
           assert.fail('Expected 403 for tenant mismatch');
         } catch (err: any) {
           assert.strictEqual(err.response?.status, 403);
@@ -2015,7 +2107,9 @@ export async function runRazorpayStandardCheckoutTests() {
           .digest('hex');
 
         let notifCount = 0;
-        const countHandler = () => { notifCount++; };
+        const countHandler = () => {
+          notifCount++;
+        };
         EventBus.subscribe(FinanceEventType.PAYMENT_SUCCESS, countHandler);
 
         try {
@@ -2045,7 +2139,11 @@ export async function runRazorpayStandardCheckoutTests() {
 
           // Give a small grace period for event queue
           await new Promise((r) => setTimeout(r, 200));
-          assert.strictEqual(notifCount, 1, 'PAYMENT_SUCCESS notification must be emitted exactly once');
+          assert.strictEqual(
+            notifCount,
+            1,
+            'PAYMENT_SUCCESS notification must be emitted exactly once',
+          );
         } finally {
           EventBus.unsubscribe(FinanceEventType.PAYMENT_SUCCESS, countHandler);
         }

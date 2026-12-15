@@ -412,8 +412,7 @@ export function ParentAdmissionStatusPage() {
                   Official Student Enrollment Cleared
                 </h4>
                 <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
-                  Welcome to EduTrack ERP! Student records and academic seat provisioning are
-                  active.
+                  Welcome to EduLyf ERP! Student records and academic seat provisioning are active.
                 </p>
               </div>
             </div>

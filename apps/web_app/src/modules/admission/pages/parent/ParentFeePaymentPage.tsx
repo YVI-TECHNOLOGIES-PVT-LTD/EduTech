@@ -1411,7 +1411,7 @@ export function ParentFeePaymentPage() {
                   <span className="font-bold text-foreground">Issued By:</span>{' '}
                   {currentReceipt?.org_name ||
                     currentFee?.org_name ||
-                    'EduTrack International Admissions Desk'}
+                    'EduLyf International Admissions Desk'}
                 </p>
               </div>
             </div>

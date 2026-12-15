@@ -584,7 +584,7 @@ export const AdmissionForm = () => {
                 Public Admission Application
               </h1>
               <p className="text-blue-100 text-base md:text-lg font-medium">
-                Apply for student admission under the certified Stage-1 EduTrack platform.
+                Apply for student admission under the certified Stage-1 EduLyf platform.
               </p>
             </div>
           </div>

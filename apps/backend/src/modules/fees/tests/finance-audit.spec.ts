@@ -37,35 +37,35 @@ export async function runFinanceAuditTests() {
   await test('1. Tenant isolation rejects empty, undefined, or whitespace orgId', async () => {
     await assert.rejects(
       async () => await FinanceAuditService.getCapabilities(''),
-      /Tenant organization ID is mandatory/
+      /Tenant organization ID is mandatory/,
     );
     await assert.rejects(
       async () => await FinanceAuditService.getSummary(''),
-      /Tenant organization ID is mandatory/
+      /Tenant organization ID is mandatory/,
     );
     await assert.rejects(
       async () => await FinanceAuditService.getPayments(''),
-      /Tenant organization ID is mandatory/
+      /Tenant organization ID is mandatory/,
     );
     await assert.rejects(
       async () => await FinanceAuditService.getSettlements(''),
-      /Tenant organization ID is mandatory/
+      /Tenant organization ID is mandatory/,
     );
     await assert.rejects(
       async () => await FinanceAuditService.getConcessions(''),
-      /Tenant organization ID is mandatory/
+      /Tenant organization ID is mandatory/,
     );
     await assert.rejects(
       async () => await FinanceAuditService.getWebhooks(''),
-      /Tenant organization ID is mandatory/
+      /Tenant organization ID is mandatory/,
     );
     await assert.rejects(
       async () => await FinanceAuditService.getCoverage(''),
-      /Tenant organization ID is mandatory/
+      /Tenant organization ID is mandatory/,
     );
     await assert.rejects(
       async () => await FinanceAuditService.exportAuditCSV('', 'payments'),
-      /Tenant organization ID is mandatory/
+      /Tenant organization ID is mandatory/,
     );
   });
 
@@ -77,7 +77,11 @@ export async function runFinanceAuditTests() {
   // 3. Capabilities reflect schema freeze and lack of durable audit persistence
   await test('3. Capabilities detect absence of durable audit tables and enable read-only oversight', async () => {
     const caps = await FinanceAuditService.getCapabilities(validTenant);
-    assert.strictEqual(caps.durable_audit_persistence, false, 'Durable persistence must be false under schema freeze');
+    assert.strictEqual(
+      caps.durable_audit_persistence,
+      false,
+      'Durable persistence must be false under schema freeze',
+    );
     assert.strictEqual(caps.schema_freeze_enforced, true);
     assert.strictEqual(caps.read_only_oversight_workspace, true);
     assert.ok(Array.isArray(caps.available_evidence_sources));
@@ -102,13 +106,23 @@ export async function runFinanceAuditTests() {
       assert.strictEqual(typeof p.transaction_amount, 'number');
       assert.strictEqual(typeof p.total_allocated, 'number');
       assert.strictEqual(typeof p.unallocated_amount, 'number');
-      assert.ok(['UNALLOCATED_CAPTURED_FUNDS', 'PARTIALLY_ALLOCATED', 'FULLY_ALLOCATED', 'NON_SUCCESS_TRANSACTION'].includes(p.allocation_classification));
+      assert.ok(
+        [
+          'UNALLOCATED_CAPTURED_FUNDS',
+          'PARTIALLY_ALLOCATED',
+          'FULLY_ALLOCATED',
+          'NON_SUCCESS_TRANSACTION',
+        ].includes(p.allocation_classification),
+      );
     }
   });
 
   // 5. Foreign tenant payment isolation
   await test('5. Foreign tenant query returns zero payment records without cross-tenant bleed', async () => {
-    const foreignPayments = await FinanceAuditService.getPayments(foreignTenant, { page: 1, limit: 10 });
+    const foreignPayments = await FinanceAuditService.getPayments(foreignTenant, {
+      page: 1,
+      limit: 10,
+    });
     assert.strictEqual(foreignPayments.total, 0);
     assert.strictEqual(foreignPayments.data.length, 0);
   });
@@ -129,30 +143,46 @@ export async function runFinanceAuditTests() {
 
   // 7. Settlement arithmetic tolerance check
   await test('7. Settlement audit computes calculated net and flags arithmetic discrepancies', async () => {
-    const settlements = await FinanceAuditService.getSettlements(validTenant, { page: 1, limit: 10 });
+    const settlements = await FinanceAuditService.getSettlements(validTenant, {
+      page: 1,
+      limit: 10,
+    });
     assert.strictEqual(typeof settlements.total, 'number');
     assert.ok(Array.isArray(settlements.data));
 
     for (const s of settlements.data) {
       const expectedNet = FinanceAuditService.roundMoney(
-        s.gross_amount - s.fee_amount - s.tax_amount - s.other_adjustment_amount
+        s.gross_amount - s.fee_amount - s.tax_amount - s.other_adjustment_amount,
       );
       assert.strictEqual(s.calculated_net_amount, expectedNet);
       assert.ok(s.arithmetic_discrepancy >= 0);
-      assert.ok(['ARITHMETIC_MISMATCH', 'SETTLED_AND_RECONCILED', 'UNMATCHED_SETTLEMENT', 'PARTIALLY_RECONCILED'].includes(s.settlement_audit_status));
+      assert.ok(
+        [
+          'ARITHMETIC_MISMATCH',
+          'SETTLED_AND_RECONCILED',
+          'UNMATCHED_SETTLEMENT',
+          'PARTIALLY_RECONCILED',
+        ].includes(s.settlement_audit_status),
+      );
     }
   });
 
   // 8. Foreign tenant settlement isolation
   await test('8. Foreign tenant query returns zero settlement records', async () => {
-    const foreignSettlements = await FinanceAuditService.getSettlements(foreignTenant, { page: 1, limit: 10 });
+    const foreignSettlements = await FinanceAuditService.getSettlements(foreignTenant, {
+      page: 1,
+      limit: 10,
+    });
     assert.strictEqual(foreignSettlements.total, 0);
     assert.strictEqual(foreignSettlements.data.length, 0);
   });
 
   // 9. Concession audit lifecycle and control findings
   await test('9. Concession audit evaluates approval history and checks segregation of duties', async () => {
-    const concessions = await FinanceAuditService.getConcessions(validTenant, { page: 1, limit: 10 });
+    const concessions = await FinanceAuditService.getConcessions(validTenant, {
+      page: 1,
+      limit: 10,
+    });
     assert.strictEqual(typeof concessions.total, 'number');
     assert.ok(Array.isArray(concessions.data));
 
@@ -160,13 +190,15 @@ export async function runFinanceAuditTests() {
       assert.strictEqual(typeof c.concession_id, 'string');
       assert.strictEqual(typeof c.percentage, 'number');
       assert.strictEqual(typeof c.discount_amount, 'number');
-      assert.ok([
-        'POTENTIAL_SELF_APPROVAL_VIOLATION',
-        'APPROVED_WITHOUT_APPROVAL_HISTORY',
-        'AWAITING_GOVERNANCE_REVIEW',
-        'REJECTED_CONCESSION',
-        'VERIFIED_CONCESSION_LIFECYCLE'
-      ].includes(c.control_finding));
+      assert.ok(
+        [
+          'POTENTIAL_SELF_APPROVAL_VIOLATION',
+          'APPROVED_WITHOUT_APPROVAL_HISTORY',
+          'AWAITING_GOVERNANCE_REVIEW',
+          'REJECTED_CONCESSION',
+          'VERIFIED_CONCESSION_LIFECYCLE',
+        ].includes(c.control_finding),
+      );
     }
   });
 
@@ -178,13 +210,15 @@ export async function runFinanceAuditTests() {
 
     for (const w of webhooks.data) {
       assert.strictEqual(typeof w.payment_webhook_event_id, 'string');
-      assert.ok([
-        'PROCESSING_FAILURE_EXCEPTION',
-        'STALLED_UNPROCESSED_WEBHOOK',
-        'AWAITING_ASYNC_PROCESSING',
-        'NON_FINANCIAL_IGNORED_EVENT',
-        'SUCCESSFULLY_RECONCILED'
-      ].includes(w.webhook_finding));
+      assert.ok(
+        [
+          'PROCESSING_FAILURE_EXCEPTION',
+          'STALLED_UNPROCESSED_WEBHOOK',
+          'AWAITING_ASYNC_PROCESSING',
+          'NON_FINANCIAL_IGNORED_EVENT',
+          'SUCCESSFULLY_RECONCILED',
+        ].includes(w.webhook_finding),
+      );
     }
   });
 
@@ -209,7 +243,7 @@ export async function runFinanceAuditTests() {
     assert.strictEqual(matrix.blocked_controls, 1); // GL audit blocked
     assert.strictEqual(matrix.active_controls, 6);
 
-    const glControl = matrix.controls.find(c => c.control_id === 'FIN-CTL-07');
+    const glControl = matrix.controls.find((c) => c.control_id === 'FIN-CTL-07');
     assert.ok(glControl);
     assert.strictEqual(glControl?.status, 'BLOCKED_BY_SCHEMA_FREEZE');
     assert.strictEqual(glControl?.evidence_completeness, 'Unavailable');
@@ -252,13 +286,18 @@ export async function runFinanceAuditTests() {
     assert.strictEqual(FinanceAuditService.sanitizeCsvField('@SUM(A1)'), "'@SUM(A1)");
     assert.strictEqual(FinanceAuditService.sanitizeCsvField('  @SUM(A1)'), "'  @SUM(A1)");
     assert.strictEqual(FinanceAuditService.sanitizeCsvField('Normal text'), 'Normal text');
-    assert.strictEqual(FinanceAuditService.sanitizeCsvField('Includes, comma'), '"Includes, comma"');
+    assert.strictEqual(
+      FinanceAuditService.sanitizeCsvField('Includes, comma'),
+      '"Includes, comma"',
+    );
   });
 
   // 16. CSV Export generation with compliance disclaimer
   await test('16. CSV export produces compliance disclaimer headers and sanitized rows', async () => {
     const csv = await FinanceAuditService.exportAuditCSV(validTenant, 'payments');
-    assert.ok(csv.includes('# NOTICE: Generated via EduTrack ERP Financial Audit & Governance Engine'));
+    assert.ok(
+      csv.includes('# NOTICE: Generated via EduLyf ERP Financial Audit & Governance Engine'),
+    );
     assert.ok(csv.includes('# Compliance Disclaimer: Uncertified operational audit register'));
     assert.ok(csv.includes('Transaction Reference,Order Reference,Admission No'));
   });
