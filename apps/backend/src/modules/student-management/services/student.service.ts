@@ -16,6 +16,7 @@ import { StudentMapper } from '../mappers/student.mapper';
 import { StudentResponseDto, PaginatedResponse } from '../dto/response/student.response.dto';
 import { StudentEvents, StudentEventType } from '../events/student.events';
 import { logger } from '../../../utils/logger';
+import { RollNumberService } from './roll-number.service';
 import { StorageService } from '../../../services/storage.service';
 import { UserAvatarRepository } from '../../user-management/repositories/user-avatar.repository';
 import { UserAvatarService } from '../../user-management/services/user-avatar.service';
@@ -549,13 +550,19 @@ export class StudentService {
           }
         }
 
+        const resolvedRollNumber =
+          body?.roll_number && body.roll_number.trim() !== ''
+            ? body.roll_number.trim()
+            : resolvedSectionId
+              ? await RollNumberService.allocateNextRollNumberInTx(tx, resolvedSectionId)
+              : undefined;
+
         enrollment = await tx.student_enrollments.create({
           data: {
             student_id: student.student_id,
             academic_year_grade_id: aygId,
             section_id: resolvedSectionId,
-            roll_number:
-              body?.roll_number && body.roll_number.trim() !== '' ? body.roll_number : undefined,
+            roll_number: resolvedRollNumber,
             enrollment_date: new Date(),
             status: 'active',
             remarks: body?.remarks || 'Enrolled from approved application',

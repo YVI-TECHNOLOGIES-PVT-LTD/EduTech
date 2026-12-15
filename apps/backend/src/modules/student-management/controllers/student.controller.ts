@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { StudentService } from '../services/student.service';
 import { StudentIdentityLinkageService } from '../services/student-identity-linkage.service';
+import { RollNumberService } from '../services/roll-number.service';
 import { getAuthenticatedOrgId, requireAuthenticatedOrgId } from '../../../utils/tenant-context';
 import { createStudentSchema } from '../dto/request/create-student.dto';
 import { updateStudentSchema } from '../dto/request/update-student.dto';
@@ -426,6 +427,47 @@ export class StudentController {
       return res
         .status(error.statusCode || 500)
         .json({ error: error.message || 'Internal server error' });
+    }
+  }
+
+  static async auditMissingRollNumbers(req: Request, res: Response) {
+    try {
+      const orgId = requireAuthenticatedOrgId(req);
+      const academicYearId =
+        typeof req.query.academic_year_id === 'string' ? req.query.academic_year_id : undefined;
+      const sectionId = typeof req.query.section_id === 'string' ? req.query.section_id : undefined;
+      const report = await RollNumberService.repairMissingRollNumbers(orgId, {
+        dryRun: true,
+        academicYearId,
+        sectionId,
+      });
+      return res.json(report);
+    } catch (error: any) {
+      return res
+        .status(error.statusCode || 500)
+        .json({ error: error.message || 'Failed to audit missing roll numbers' });
+    }
+  }
+
+  static async repairMissingRollNumbers(req: Request, res: Response) {
+    try {
+      const orgId = requireAuthenticatedOrgId(req);
+      const actorUserId = req.context?.user?.id || null;
+      const academicYearId =
+        typeof req.body?.academic_year_id === 'string' ? req.body.academic_year_id : undefined;
+      const sectionId = typeof req.body?.section_id === 'string' ? req.body.section_id : undefined;
+      const dryRun = Boolean(req.body?.dry_run);
+      const report = await RollNumberService.repairMissingRollNumbers(orgId, {
+        dryRun,
+        academicYearId,
+        sectionId,
+        actorUserId,
+      });
+      return res.json(report);
+    } catch (error: any) {
+      return res
+        .status(error.statusCode || 500)
+        .json({ error: error.message || 'Failed to repair missing roll numbers' });
     }
   }
 }

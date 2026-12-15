@@ -81,11 +81,11 @@ export const Footer: React.FC = () => {
           <ul className="space-y-2.5">
             <li className="flex items-center space-x-2.5">
               <Phone className="w-3.5 h-3.5 text-[#E7B76A] shrink-0" />
-              <span>+1 (800) 555-0199</span>
+              <span>+91 9014986761</span>
             </li>
             <li className="flex items-center space-x-2.5">
               <Mail className="w-3.5 h-3.5 text-[#E7B76A] shrink-0" />
-              <span>admissions@edutrack.com</span>
+              <span>info@yvitech.com</span>
             </li>
             <li className="flex items-center space-x-2.5">
               <MapPin className="w-3.5 h-3.5 text-[#E7B76A] shrink-0" />

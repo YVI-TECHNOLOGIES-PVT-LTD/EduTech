@@ -83,6 +83,9 @@ export class AdmissionDocumentService {
       dto.document_type ||
       dto.document_type_code ||
       (targetDocTypeId && !isUuid(targetDocTypeId) ? targetDocTypeId : undefined);
+    if (!isUuid(targetDocTypeId) && isUuid(docCode)) {
+      targetDocTypeId = docCode;
+    }
 
     let oldStoragePath: string | null = null;
 

@@ -323,23 +323,20 @@ export const TeacherClassroomPage: React.FC = () => {
 
   const handleSaveAttendance = async () => {
     if (!sessionDetail || !selectedSessionId) return;
+    const defaultMode: ClassroomParticipationMode =
+      sessionDetail.session.delivery_mode === 'online' ? 'online' : 'physical';
     const records = sessionDetail.roster.map((student) => {
       const draft = attendanceDraft[student.student_id] || {
-        attendance_status: 'present' as ClassroomAttendanceStatus,
-        participation_mode:
-          sessionDetail.session.delivery_mode === 'online'
-            ? ('online' as ClassroomParticipationMode)
-            : ('physical' as ClassroomParticipationMode),
-        remarks: '',
+        attendance_status: (student.attendance_status || 'present') as ClassroomAttendanceStatus,
+        participation_mode: student.participation_mode || defaultMode,
+        remarks: student.remarks || '',
       };
+      const needsMode = draft.attendance_status === 'present' || draft.attendance_status === 'late';
       return {
         student_id: student.student_id,
         enrollment_id: student.enrollment_id,
         attendance_status: draft.attendance_status,
-        participation_mode:
-          draft.attendance_status === 'present' || draft.attendance_status === 'late'
-            ? draft.participation_mode
-            : null,
+        participation_mode: needsMode ? draft.participation_mode || defaultMode : null,
         remarks: draft.remarks.trim() || null,
       };
     });
@@ -1045,7 +1042,11 @@ export const TeacherClassroomPage: React.FC = () => {
                               return (
                                 <tr key={student.student_id}>
                                   <td className="p-2.5 text-xs font-mono text-muted-foreground">
-                                    {student.roll_number || '—'}
+                                    {student.roll_number || (
+                                      <span className="font-sans italic text-[11px] text-amber-600 dark:text-amber-400">
+                                        Roll No. Not Assigned
+                                      </span>
+                                    )}
                                   </td>
                                   <td className="p-2.5">
                                     <div className="font-semibold text-xs">{student.full_name}</div>
