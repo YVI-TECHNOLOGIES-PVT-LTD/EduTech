@@ -9,7 +9,7 @@ import { resetAuthenticatedClientState } from '@/lib/auth/sessionReset';
 
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: API_CONFIG.baseUrl,
-  timeout: 20000,
+  timeout: 60000,
   prepareHeaders: (headers, { getState }) => {
     const state = getState() as RootState;
     const token = state.auth.accessToken || localStorage.getItem(API_CONFIG.tokenKeys.accessToken);

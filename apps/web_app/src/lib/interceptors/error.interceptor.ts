@@ -1,12 +1,13 @@
 import { supabase } from '../supabase';
 import { notify } from '../../components/feedback/Notifications';
-import { AxiosRequestConfig } from 'axios';
+import axios, { AxiosRequestConfig } from 'axios';
 
 import { resetAuthenticatedClientState } from '../auth/sessionReset';
 
 export interface ApiRequestConfig extends AxiosRequestConfig {
   silent?: boolean;
   _retry?: boolean;
+  _timeoutRetried?: boolean;
 }
 
 let lastForbiddenToastAt = 0;
@@ -56,11 +57,19 @@ export const errorResponseInterceptor = async (error: any) => {
     }
   }
 
-  // Handle Request Timeouts cleanly with recoverable messaging
+  // Handle Request Timeouts cleanly with automatic single retry for idempotent GETs
   const isTimeout =
     error?.code === 'ECONNABORTED' ||
     (typeof error?.message === 'string' && error.message.toLowerCase().includes('timeout'));
   if (isTimeout) {
+    if (
+      originalRequest &&
+      originalRequest.method?.toLowerCase() === 'get' &&
+      !originalRequest._timeoutRetried
+    ) {
+      originalRequest._timeoutRetried = true;
+      return axios.request(originalRequest);
+    }
     error.isTimeout = true;
     error.friendlyMessage =
       'The request took too long to respond. Please refresh or retry to check the latest status.';
