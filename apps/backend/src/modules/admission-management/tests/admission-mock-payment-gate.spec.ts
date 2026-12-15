@@ -113,6 +113,8 @@ async function runTests() {
     docTypesFindMany: prisma.document_types.findMany,
     admDocsFindMany: prisma.admission_documents.findMany,
     enrollFindFirst: prisma.student_enrollments.findFirst,
+    enrollFindUnique: prisma.student_enrollments.findUnique,
+    enrollFindMany: prisma.student_enrollments.findMany,
     enrollCreate: prisma.student_enrollments.create,
     enrollUpdate: prisma.student_enrollments.update,
     sectionsFindMany: prisma.sections.findMany,
@@ -416,6 +418,9 @@ async function runTests() {
       },
     ];
     (prisma.student_enrollments as any).findFirst = async () => enrollmentRow;
+    (prisma.student_enrollments as any).findUnique = async () => enrollmentRow;
+    (prisma.student_enrollments as any).findMany = async () =>
+      enrollmentRow?.roll_number ? [{ roll_number: enrollmentRow.roll_number }] : [];
     (prisma.student_enrollments as any).create = async (args: any) => {
       enrollmentRow = {
         enrollment_id: '11111111-1111-4111-8111-555555555551',
@@ -636,6 +641,7 @@ async function runTests() {
     assert.strictEqual(submitted.awaiting_admin_confirmation, false);
     assert.strictEqual(submitted.student.admission_no, 'GWS_2026_000001');
     assert.strictEqual(submitted.enrollment.enrollment_id, retainedEnrollmentId);
+    assert.strictEqual(submitted.enrollment.roll_number, 'R-01');
 
     // Idempotent repeat submission / Admin confirmation must preserve SAME enrollment_id and SAME Admission No
     const confirmed = await StudentOnboardingWorkflowService.submitOnboardingAndFinalizeEnrollment(
@@ -722,6 +728,8 @@ async function runTests() {
     Object.assign(prisma.admission_documents, { findMany: orig.admDocsFindMany });
     Object.assign(prisma.student_enrollments, {
       findFirst: orig.enrollFindFirst,
+      findUnique: orig.enrollFindUnique,
+      findMany: orig.enrollFindMany,
       create: orig.enrollCreate,
       update: orig.enrollUpdate,
     });

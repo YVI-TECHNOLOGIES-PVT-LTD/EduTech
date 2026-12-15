@@ -85,7 +85,7 @@ export const Footer: React.FC = () => {
             </li>
             <li className="flex items-center space-x-2.5">
               <Mail className="w-3.5 h-3.5 text-[#E7B76A] shrink-0" />
-              <span> info@yvitech.com</span>
+              <span>info@yvitech.com</span>
             </li>
             <li className="flex items-center space-x-2.5">
               <MapPin className="w-3.5 h-3.5 text-[#E7B76A] shrink-0" />
@@ -96,7 +96,7 @@ export const Footer: React.FC = () => {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12 pt-8 border-t border-white/10 text-center text-emerald-100/50">
-        <p>© 2026 EduTrack ERP. All rights reserved.</p>
+        <p>© 2026 EduLyf ERP. All rights reserved.</p>
       </div>
     </footer>
   );

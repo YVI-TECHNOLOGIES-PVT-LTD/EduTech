@@ -199,7 +199,7 @@ export const RegistrationPage: React.FC = () => {
       wideCard={true}
       badgeText="Parent Self-Registration"
       title="Create Account"
-      subtitle="Set up your secure EduTrack guardian account to track applications and view results."
+      subtitle="Set up your secure EduLyf guardian account to track applications and view results."
       backTo={{ label: 'Back to Sign In', href: '/login' }}
     >
       {/* API Error Alert */}
@@ -510,7 +510,7 @@ export const RegistrationPage: React.FC = () => {
                 className="mt-0.5 w-4 h-4 text-[#063F40] border-border rounded focus:ring-[#063F40] dark:text-[#E7B76A] dark:focus:ring-[#E7B76A]"
               />
               <span className="text-xs text-foreground font-medium leading-relaxed select-none">
-                I agree to EduTrack&apos;s{' '}
+                I agree to EduLyf&apos;s{' '}
                 <a
                   href="#terms"
                   className="text-[#063F40] dark:text-[#E7B76A] font-extrabold hover:underline"
@@ -575,7 +575,7 @@ export const RegistrationPage: React.FC = () => {
         {/* LOGIN REDIRECT LINK */}
         <div className="text-center pt-4 border-t border-border/80">
           <p className="text-xs font-medium text-muted-foreground">
-            Already registered with EduTrack?{' '}
+            Already registered with EduLyf?{' '}
             <Link
               to="/login"
               className="font-extrabold text-[#063F40] dark:text-[#E7B76A] hover:underline transition-colors"

@@ -399,7 +399,7 @@ export const AdminFeeLedger: React.FC = () => {
     }
 
     const rows = [
-      ['EduTrack ERP - Student Fee Ledger Statement'],
+      ['EduLyf ERP - Student Fee Ledger Statement'],
       ['Generated At', new Date().toISOString()],
       ['Student Name', selectedStudent.full_name],
       ['Admission Number', selectedStudent.admission_no],

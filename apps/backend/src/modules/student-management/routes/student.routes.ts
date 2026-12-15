@@ -34,6 +34,18 @@ studentRouter.get(
 );
 studentRouter.get('/search', checkPermission(StudentPolicy.canViewAll()), StudentController.search);
 
+// Roll Number Audit & Safe Backfill Repair (before :id catch-all)
+studentRouter.get(
+  '/roll-numbers/missing',
+  checkPermission(StudentPolicy.canViewAll()),
+  StudentController.auditMissingRollNumbers,
+);
+studentRouter.post(
+  '/roll-numbers/repair',
+  checkPermission(StudentPolicy.canUpdate()),
+  StudentController.repairMissingRollNumbers,
+);
+
 // Student Document Verification Queue & Document Type Configuration (before :id catch-all)
 studentRouter.get(
   '/documents/queue',

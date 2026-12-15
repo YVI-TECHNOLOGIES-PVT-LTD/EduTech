@@ -295,7 +295,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({ className }) => {
   );
 
   const homeUrl = LandingResolver.resolveLandingRoute(normalizedRoles, [], user);
-  const contextLabel = navGroups[0]?.contextLabel || 'EDUTRACK ERP';
+  const contextLabel = navGroups[0]?.contextLabel || 'EDULYF ERP';
 
   // Expanded state loaded from localStorage, pre-seeded with ancestors of the active URL
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => {

@@ -349,7 +349,7 @@ export class FinanceTemplateRenderer {
       orderReference: 'ORD-2026-9812',
       receiptNumber: 'RCP-2026-0019',
       receiptUrl: '/app/finance/receipts/view/RCP-2026-0019',
-      institutionName: 'EduTrack Global Academy',
+      institutionName: 'EduLyf Global Academy',
       concessionName: 'Merit Excellence Award',
       concessionPercentage: 25,
       approvedPercentage: 25,

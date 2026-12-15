@@ -5,6 +5,7 @@ import { ApplicationNotFoundError, ApplicationValidationError } from '../errors/
 import { AdmissionOnboardingWorkflowService } from './admission-onboarding-workflow.service';
 import { StudentLedgerService } from '../../fees/services/StudentLedgerService';
 import { AdmissionScholarshipSyncService } from '../../fees/services/AdmissionScholarshipSyncService';
+import { RollNumberService } from '../../student-management/services/roll-number.service';
 import { logger } from '../../../utils/logger';
 
 export type OnboardingLifecycleStatus = 'locked' | 'in_progress' | 'submitted' | 'completed';
@@ -1353,10 +1354,16 @@ export class StudentOnboardingWorkflowService {
           });
         }
 
+        const assignedRollNo = await RollNumberService.resolveMissingRollNumberForConfirmationInTx(
+          tx,
+          retainedEnrollmentId,
+        );
+
         const enrollment = await tx.student_enrollments.update({
           where: { enrollment_id: retainedEnrollmentId },
           data: {
             status: 'active',
+            ...(assignedRollNo ? { roll_number: assignedRollNo } : {}),
             remarks: `[CONFIRMATION_STATUS:confirmed] Student registered upon onboarding submission (${permanentAdmissionNo})`,
             updated_at: new Date(),
             updated_by: authorUuid,
@@ -1449,6 +1456,7 @@ export class StudentOnboardingWorkflowService {
         grade_name: currentConfig.grade_name,
         section_id: txResult.enrollment?.section_id || null,
         section_name: txResult.enrollment?.sections?.section_name || null,
+        roll_number: txResult.enrollment?.roll_number || null,
         status: txResult.enrollment?.status || 'active',
         enrollment_date: txResult.enrollment?.enrollment_date || null,
       },
@@ -1585,10 +1593,16 @@ export class StudentOnboardingWorkflowService {
           },
         });
 
+        const assignedRollNo = await RollNumberService.resolveMissingRollNumberForConfirmationInTx(
+          tx,
+          retainedEnrollmentId,
+        );
+
         const enrollment = await tx.student_enrollments.update({
           where: { enrollment_id: retainedEnrollmentId },
           data: {
             status: 'active',
+            ...(assignedRollNo ? { roll_number: assignedRollNo } : {}),
             remarks: `[CONFIRMATION_STATUS:confirmed] Final enrollment confirmed by Admin (${permanentAdmissionNo})`,
             updated_at: new Date(),
             updated_by: authorUuid,
@@ -1677,6 +1691,7 @@ export class StudentOnboardingWorkflowService {
         grade_name: currentConfig.grade_name,
         section_id: txResult.enrollment.section_id,
         section_name: txResult.enrollment.sections?.section_name || null,
+        roll_number: txResult.enrollment.roll_number || null,
         status: txResult.enrollment.status,
         enrollment_date: txResult.enrollment.enrollment_date,
       },

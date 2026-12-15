@@ -441,7 +441,14 @@ export const admissionApi = {
     const form = new FormData();
     form.append('file', fileOrPath);
     form.append('application_id', applicationId);
-    form.append('document_type_code', documentTypeId);
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      documentTypeId,
+    );
+    if (isUuid) {
+      form.append('document_type_id', documentTypeId);
+    } else {
+      form.append('document_type_code', documentTypeId);
+    }
     return apiClient.post(`/v1/applications/${applicationId}/documents`, form, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });

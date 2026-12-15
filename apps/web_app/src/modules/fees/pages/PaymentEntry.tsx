@@ -496,7 +496,7 @@ export const PaymentEntry: React.FC = () => {
             key: orderInfo.key_id,
             amount: Math.round(orderInfo.amount * 100),
             currency: orderInfo.currency || 'INR',
-            name: 'EduTrack ERP',
+            name: 'EduLyf ERP',
             description: `Fee Collection - ${selectedStudent!.full_name}`,
             order_id: orderInfo.gateway_order_id,
             handler: async (response: any) => {
@@ -663,7 +663,7 @@ export const PaymentEntry: React.FC = () => {
       <!DOCTYPE html>
       <html>
       <head>
-        <title>Receipt ${doc.receipt_no} - EduTrack ERP</title>
+        <title>Receipt ${doc.receipt_no} - EduLyf ERP</title>
         <style>
           body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -774,7 +774,7 @@ export const PaymentEntry: React.FC = () => {
       <body>
         <div class="receipt-box">
           <div class="header">
-            <h1>${doc.institution_name || 'EduTrack ERP'}</h1>
+            <h1>${doc.institution_name || 'EduLyf ERP'}</h1>
             <p>Official Student Fee Payment Receipt</p>
             <div class="badge">Verified Payment • Status: ${doc.status}</div>
           </div>
