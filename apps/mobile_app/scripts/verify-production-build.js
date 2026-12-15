@@ -21,7 +21,7 @@ console.log('====================================================\n');
 const envPath = path.join(__dirname, '..', '.env.production');
 let fileEnv = {};
 if (fs.existsSync(envPath)) {
-  const lines = fs.readFileSync(envPath, 'utf8').split('\n');
+  const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
   for (const line of lines) {
     const match = line.match(/^([^=]+)=(.*)$/);
     if (match) {

@@ -25,6 +25,12 @@ expo-env.d.ts
 # Logs
 *.log
 
+# Android signing credentials
+*.keystore
+!apps/mobile_app/android/app/debug.keystore
+*.jks
+keystore.properties
+
 # IDE & OS
 .eslintcache
 .DS_Store
