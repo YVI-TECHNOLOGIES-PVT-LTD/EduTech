@@ -58,7 +58,7 @@ export function Navbar() {
             <Link to="/" className="flex items-center gap-3 group">
               <img
                 src="/brand/edulyfe-symbol-color.png"
-                alt="EduLyfe ERP"
+                alt="EduLyf ERP"
                 className={cn(
                   'w-10 h-10 lg:w-9 lg:h-9 xl:w-10 xl:h-10 object-contain transition-all duration-300 group-hover:scale-105',
                   location.pathname.includes('/enquiry') ||
@@ -70,7 +70,7 @@ export function Navbar() {
               />
               <img
                 src="/brand/edulyfe-symbol-reversed.png"
-                alt="EduLyfe ERP"
+                alt="EduLyf ERP"
                 className={cn(
                   'w-10 h-10 lg:w-9 lg:h-9 xl:w-10 xl:h-10 object-contain transition-all duration-300 group-hover:scale-105',
                   location.pathname.includes('/enquiry') ||

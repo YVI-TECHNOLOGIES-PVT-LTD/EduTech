@@ -113,7 +113,7 @@ export default function LoginScreen() {
               },
             ]}
           >
-            {/* 1. EduLyfe Brand Logo */}
+            {/* 1. EduLyf Brand Logo */}
             <View style={styles.logoRow}>
               <Image
                 source={
@@ -123,7 +123,7 @@ export default function LoginScreen() {
                 }
                 style={styles.logoImage}
                 resizeMode="contain"
-                accessibilityLabel="EduLyfe"
+                accessibilityLabel="EduLyf"
               />
             </View>
 

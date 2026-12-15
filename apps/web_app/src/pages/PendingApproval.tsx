@@ -12,7 +12,7 @@ export const PendingApprovalPage = () => {
         <div className="flex items-center justify-center mb-6">
           <img
             src="/brand/edulyfe-symbol-color.png"
-            alt="EduLyfe ERP"
+            alt="EduLyf ERP"
             className="w-12 h-12 object-contain"
           />
         </div>

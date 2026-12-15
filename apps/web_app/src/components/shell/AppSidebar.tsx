@@ -372,7 +372,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({ className }) => {
           .split('@')[0]
           .replace(/[._-]/g, ' ')
           .replace(/\b\w/g, (c: string) => c.toUpperCase())
-      : 'EduLyfe User');
+      : 'EduLyf User');
 
   // Prevent layout shift during genuine initial authentication / navigation tree resolution
   if (loading && !user) {
@@ -636,7 +636,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({ className }) => {
 
   return (
     <Sidebar collapsible="icon" className={className}>
-      {/* 1. Header with EduLyfe Logo, Context Label & Mobile Close Button */}
+      {/* 1. Header with EduLyf Logo, Context Label & Mobile Close Button */}
       <SidebarHeader className="h-16 px-3.5 border-b border-sidebar-border flex items-center justify-between group-data-[collapsible=icon]:px-2 group-data-[collapsible=icon]:justify-center bg-sidebar/50 backdrop-blur-md">
         <div className="flex items-center justify-between w-full">
           <Link
@@ -648,12 +648,12 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({ className }) => {
             <div className="hidden group-data-[collapsible=icon]:flex items-center justify-center shrink-0">
               <img
                 src="/brand/edulyfe-symbol-color.png"
-                alt="EduLyfe"
+                alt="EduLyf"
                 className="w-8 h-8 object-contain shrink-0 dark:hidden"
               />
               <img
                 src="/brand/edulyfe-symbol-reversed.png"
-                alt="EduLyfe"
+                alt="EduLyf"
                 className="w-8 h-8 object-contain shrink-0 hidden dark:block"
               />
             </div>
@@ -663,12 +663,12 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({ className }) => {
               <div className="flex items-center gap-2">
                 <img
                   src="/brand/edulyfe-logo-horizontal-color.png"
-                  alt="EduLyfe ERP"
+                  alt="EduLyf ERP"
                   className="h-8 w-auto object-contain shrink-0 dark:hidden group-hover:scale-[1.02] transition-transform"
                 />
                 <img
                   src="/brand/edulyfe-logo-horizontal-reversed.png"
-                  alt="EduLyfe ERP"
+                  alt="EduLyf ERP"
                   className="h-8 w-auto object-contain shrink-0 hidden dark:block group-hover:scale-[1.02] transition-transform"
                 />
                 <span className="px-1.5 py-0.5 text-[8px] font-black uppercase tracking-widest bg-primary/10 text-primary border border-primary/20 rounded-md shrink-0">

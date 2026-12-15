@@ -164,13 +164,13 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
               <div className="flex justify-center mb-4">
                 <Link to="/" className="inline-block group focus:outline-none">
                   <img
-                    src="/brand/edulyfe-logo-horizontal-color.png"
-                    alt="EduLyfe"
+                    src="/brand/edulyfe-logo-tagline-color.png"
+                    alt="EduLyf"
                     className="h-10 sm:h-12 w-auto object-contain drop-shadow-xs group-hover:scale-105 transition-transform dark:hidden"
                   />
                   <img
-                    src="/brand/edulyfe-logo-horizontal-reversed.png"
-                    alt="EduLyfe"
+                    src="/brand/edulyfe-logo-tagline-reversed.png"
+                    alt="EduLyf"
                     className="h-10 sm:h-12 w-auto object-contain drop-shadow-xs group-hover:scale-105 transition-transform hidden dark:block"
                   />
                 </Link>
@@ -203,7 +203,7 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
             {/* Bottom Security / Copyright Tag */}
             <div className="mt-6 text-center text-[11px] text-muted-foreground flex items-center justify-center space-x-2">
               <Lock className="w-3 h-3 text-[#063F40] dark:text-[#E7B76A]" />
-              <span>EduLyfe Institutional Portal &bull; Secure Institutional Access</span>
+              <span>EduLyf Institutional Portal &bull; Secure Institutional Access</span>
             </div>
           </div>
         </main>

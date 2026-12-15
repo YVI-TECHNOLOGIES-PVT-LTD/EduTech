@@ -43,7 +43,7 @@ export default function SplashScreen() {
             source={require('../../src/assets/brand/edulyfe-logo-horizontal-reversed.png')}
             style={{ width: 190, height: 54 }}
             resizeMode="contain"
-            accessibilityLabel="EduLyfe"
+            accessibilityLabel="EduLyf"
           />
         </View>
 

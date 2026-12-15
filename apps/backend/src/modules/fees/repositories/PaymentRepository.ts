@@ -1131,7 +1131,7 @@ export class PaymentRepository {
         last_name: r.last_name,
         admission_no: displayAdmissionNo,
       },
-      org_name: r.org_name || 'EduLyfe School',
+      org_name: r.org_name || 'EduLyf School',
       org_logo_url: r.org_logo_url || null,
       application_number: r.application_number || null,
       parent_name: r.parent_name || null,

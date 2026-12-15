@@ -17,7 +17,7 @@ export default function Notifications() {
     <div className="overflow-hidden">
       {/* Cinematic Hero Section */}
       <CinematicPageHero
-        eyebrow="EDULYFE UPDATES"
+        eyebrow="EDULYF UPDATES"
         title="Important Information for Our Community"
         accentText="Our Community"
         description="Stay informed with official circulars, announcements, and key institutional updates."

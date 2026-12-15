@@ -10,11 +10,11 @@ export const Footer: React.FC = () => {
           <div className="flex items-center space-x-3">
             <img
               src="/brand/edulyfe-symbol-reversed.png"
-              alt="EduLyfe ERP"
+              alt="EduLyf ERP"
               className="w-10 h-10 sm:w-11 sm:h-11 object-contain drop-shadow-md shrink-0"
             />
             <span className="font-extrabold text-base sm:text-lg text-white tracking-tight">
-              EDULYFE ERP
+              EDULYF ERP
             </span>
           </div>
           <p className="text-emerald-100/70 leading-relaxed">

@@ -93,7 +93,7 @@ export default function SettingsScreen() {
       </Card>
 
       {/* Application Meta */}
-      <Card title="About EduLyfe Mobile">
+      <Card title="About EduLyf Mobile">
         <View className="py-2 border-b border-slate-100 dark:border-slate-700/60 flex-row justify-between items-center">
           <Text className="text-xs font-semibold text-slate-500">Version</Text>
           <Text className="text-xs font-bold text-slate-800 dark:text-slate-200">

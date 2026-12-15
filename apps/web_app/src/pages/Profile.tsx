@@ -205,7 +205,7 @@ export const Profile = () => {
                   />
                   <div className="min-w-0">
                     <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-50 truncate leading-snug">
-                      {fullName || 'EduLyfe User'}
+                      {fullName || 'EduLyf User'}
                     </h2>
                     <p className="text-[10px] font-bold text-slate-400 dark:text-neutral-500 mt-0.5">
                       #{shortId}

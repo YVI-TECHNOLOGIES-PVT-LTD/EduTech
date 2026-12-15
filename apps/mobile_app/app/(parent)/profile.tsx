@@ -268,7 +268,7 @@ export default function ParentProfileScreen() {
             >
               {(user as any)?.school_id
                 ? `SCH-${(user as any).school_id.slice(0, 8)}`
-                : 'EduLyfe Main'}
+                : 'EduLyf Main'}
             </Text>
           </View>
         </View>

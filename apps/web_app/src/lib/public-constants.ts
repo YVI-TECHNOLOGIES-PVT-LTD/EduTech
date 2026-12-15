@@ -126,18 +126,18 @@ export const NOTIFICATIONS = [
 
 // School information
 export const SCHOOL_INFO = {
-  name: 'EduLyfe',
-  tagline: 'LONG LIVE EDUCATION',
+  name: 'EduLyf',
+  tagline: 'DISCOVER LEAD INSPIRE',
   address: '123 Academic Avenue, Education City, EC 12345',
   phone: '+1 (800) 555-3388',
-  email: 'admissions@edulyfe.edu',
+  email: 'admissions@edulyf.edu',
   established: 1952,
   socialLinks: {
-    facebook: 'https://facebook.com/edulyfe',
-    twitter: 'https://twitter.com/edulyfe',
-    instagram: 'https://instagram.com/edulyfe',
-    linkedin: 'https://linkedin.com/school/edulyfe',
-    youtube: 'https://youtube.com/edulyfe',
+    facebook: 'https://facebook.com/edulyf',
+    twitter: 'https://twitter.com/edulyf',
+    instagram: 'https://instagram.com/edulyf',
+    linkedin: 'https://linkedin.com/school/edulyf',
+    youtube: 'https://youtube.com/edulyf',
   },
 } as const;
 

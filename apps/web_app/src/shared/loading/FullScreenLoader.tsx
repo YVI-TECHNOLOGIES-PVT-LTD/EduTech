@@ -7,14 +7,14 @@ interface FullScreenLoaderProps {
 }
 
 export const FullScreenLoader: React.FC<FullScreenLoaderProps> = ({
-  message = 'Initializing EduLyfe ERP Admin Portal...',
+  message = 'Initializing EduLyf ERP Admin Portal...',
 }) => {
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-900 text-white">
       <div className="flex items-center space-x-3">
         <img
           src="/brand/edulyfe-symbol-reversed.png"
-          alt="EduLyfe ERP"
+          alt="EduLyf ERP"
           className="h-10 w-10 object-contain drop-shadow-md"
         />
         <span className="text-xl font-bold tracking-tight">{APP_CONFIG.name}</span>

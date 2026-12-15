@@ -12,7 +12,7 @@ import { SCHOOL_INFO } from '@/lib/public-constants';
 import { CinematicPageHero } from '@/components/patterns/CinematicPageHero';
 
 const milestones = [
-  { year: '1952', event: 'Foundation of EduLyfe' },
+  { year: '1952', event: 'Foundation of EduLyf' },
   { year: '1975', event: 'Expansion to include High School programs' },
   { year: '1990', event: 'Introduction of Advanced Placement courses' },
   { year: '2005', event: 'State-of-the-art science complex opened' },
@@ -48,12 +48,12 @@ export default function About() {
     <div className="overflow-hidden">
       {/* Cinematic Hero Section */}
       <CinematicPageHero
-        eyebrow="ABOUT EDULYFE"
+        eyebrow="ABOUT EDULYF"
         title="Building Better Education Experiences for Every Learner"
         accentText="Every Learner"
         description={`Since ${SCHOOL_INFO.established}, ${SCHOOL_INFO.name} has been dedicated to nurturing young minds and shaping future leaders through holistic development and academic excellence.`}
-        backgroundImage="/images/hero.png"
-        imagePosition="object-[center_40%]"
+        backgroundImage="/images/hero-clean.png"
+        imagePosition="object-[65%_20%]"
         metadataItems={['Academic Excellence', 'Parent Engagement', 'Digital Operations']}
       />
 
@@ -142,7 +142,7 @@ export default function About() {
           <SectionHeader
             subtitle="Our Values"
             title="The Principles We Stand By"
-            description="These core values guide everything we do at EduLyfe."
+            description="These core values guide everything we do at EduLyf."
           />
 
           <StaggerContainer className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">

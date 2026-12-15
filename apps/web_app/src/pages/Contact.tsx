@@ -36,7 +36,7 @@ export default function Contact() {
     <div className="overflow-hidden">
       {/* Cinematic Hero Section */}
       <CinematicPageHero
-        eyebrow="CONTACT EDULYFE"
+        eyebrow="CONTACT EDULYF"
         title="Let's Connect About Your Education Journey"
         accentText="Education Journey"
         description="We'd love to hear from you. Reach out with any questions regarding admissions, academics, or campus tours."

@@ -27,12 +27,12 @@ export const Sidebar: React.FC = () => {
             <div className="flex items-center gap-2">
               <img
                 src="/brand/edulyfe-logo-horizontal-color.png"
-                alt="EduLyfe"
+                alt="EduLyf"
                 className="h-8 w-auto object-contain shrink-0 dark:hidden"
               />
               <img
                 src="/brand/edulyfe-logo-horizontal-reversed.png"
-                alt="EduLyfe"
+                alt="EduLyf"
                 className="h-8 w-auto object-contain shrink-0 hidden dark:block"
               />
             </div>

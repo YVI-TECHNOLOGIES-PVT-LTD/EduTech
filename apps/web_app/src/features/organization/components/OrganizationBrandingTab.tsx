@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 
 export const OrganizationBrandingTab: React.FC = () => {
   const [primaryColor, setPrimaryColor] = useState('#2563eb');
-  const [headerTitle, setHeaderTitle] = useState('EduLyfe ERP Admin Portal');
+  const [headerTitle, setHeaderTitle] = useState('EduLyf ERP Admin Portal');
   const [isSaving, setIsSaving] = useState(false);
 
   const handleSave = () => {

@@ -23,14 +23,14 @@ export const ParentWizardHeader: React.FC<ParentWizardHeaderProps> = ({
   return (
     <header className="bg-white border-b border-gray-100 sticky top-0 z-30 shadow-sm font-sans">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between">
-        {/* Left: EduLyfe Logo & Subheading */}
+        {/* Left: EduLyf Logo & Subheading */}
         <div
           className="flex items-center space-x-3 cursor-pointer"
           onClick={() => navigate('/app/admissions/my')}
         >
           <img
             src="/brand/edulyfe-logo-horizontal-color.png"
-            alt="EduLyfe"
+            alt="EduLyf"
             className="h-9 w-auto object-contain drop-shadow-xs shrink-0"
           />
         </div>

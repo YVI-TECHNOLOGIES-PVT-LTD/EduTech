@@ -67,11 +67,11 @@ export default function Admissions() {
       {/* Cinematic Hero Section */}
       <CinematicPageHero
         eyebrow="ADMISSIONS 2026-27"
-        title="Your Journey Into EduLyfe Starts Here"
+        title="Your Journey Into EduLyf Starts Here"
         accentText="Starts Here"
         description="Join a community of learners where every student is valued, challenged, and supported to achieve their fullest potential."
-        backgroundImage="/images/hero.png"
-        imagePosition="object-[center_40%]"
+        backgroundImage="/images/attendance-clean.png"
+        imagePosition="object-[48%_20%]"
         metadataItems={['Enquiry', 'Application', 'Enrollment']}
         primaryAction={{
           label: 'Start Application',
