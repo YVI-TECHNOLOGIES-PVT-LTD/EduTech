@@ -295,7 +295,9 @@ export const AdminFeeLedger: React.FC = () => {
         apiClient.get(`/fees/ledger/students/${student.student_id}`, {
           params: { academicYearId: selectedYearId || undefined },
         }),
-        apiClient.get(`/fees/ledger/students/${student.student_id}/assessments`),
+        apiClient.get(`/fees/ledger/students/${student.student_id}/assessments`, {
+          params: { academicYearId: selectedYearId || undefined },
+        }),
       ]);
 
       // Guard against race conditions if user clicked another student while fetching

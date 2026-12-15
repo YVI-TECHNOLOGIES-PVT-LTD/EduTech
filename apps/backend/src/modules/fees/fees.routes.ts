@@ -1577,7 +1577,12 @@ feesRouter.get(
       }
 
       const { studentId } = req.params;
-      const assessments = await StudentLedgerService.getStudentAssessments(tenantOrgId, studentId);
+      const { academicYearId } = req.query;
+      const assessments = await StudentLedgerService.getStudentAssessments(
+        tenantOrgId,
+        studentId,
+        academicYearId as string | undefined,
+      );
 
       res.json({
         success: true,

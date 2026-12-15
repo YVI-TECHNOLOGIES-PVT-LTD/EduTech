@@ -22,6 +22,49 @@ export interface AssignFeeStructurePayload {
 }
 
 export class StudentLedgerService {
+  private static readonly ledgerEnrollmentInclude = {
+    academic_year_grades: {
+      include: {
+        academic_years: true,
+        grades: true,
+      },
+    },
+    sections: true,
+    student_fee_assignments: {
+      where: { status: 'active' as const },
+      take: 1,
+      include: {
+        fee_structures: {
+          include: {
+            fee_components: true,
+          },
+        },
+        installment_plans: {
+          include: {
+            installment_plan_terms: {
+              orderBy: { term_number: 'asc' as const },
+            },
+          },
+        },
+      },
+    },
+  };
+
+  private static resolveTargetEnrollment(enrollments: any[], safeYearId: string | null) {
+    if (!Array.isArray(enrollments) || enrollments.length === 0) return null;
+    if (safeYearId) {
+      return (
+        enrollments.find(
+          (e: any) =>
+            e.status === 'active' && e.academic_year_grades?.academic_year_id === safeYearId,
+        ) ||
+        enrollments.find((e: any) => e.academic_year_grades?.academic_year_id === safeYearId) ||
+        null
+      );
+    }
+    return enrollments.find((e: any) => e.status === 'active') || enrollments[0];
+  }
+
   /**
    * Decimal-safe rounding to 2 decimal places
    */
@@ -217,15 +260,7 @@ export class StudentLedgerService {
       include: {
         student_enrollments: {
           orderBy: { created_at: 'desc' },
-          include: {
-            academic_year_grades: {
-              include: {
-                academic_years: true,
-                grades: true,
-              },
-            },
-            sections: true,
-          },
+          include: this.ledgerEnrollmentInclude,
         },
       },
     });
@@ -237,16 +272,10 @@ export class StudentLedgerService {
     }
 
     // Determine target enrollment
-    let enrollment = student.student_enrollments.find((e: any) => e.status === 'active');
-    if (safeYearId && enrollment) {
-      const matched = student.student_enrollments.find(
-        (e: any) => e.academic_year_grades.academic_year_id === safeYearId,
-      );
-      if (matched) enrollment = matched;
-    }
-    if (!enrollment && student.student_enrollments.length > 0) {
-      enrollment = student.student_enrollments[0];
-    }
+    const enrollment =
+      this.resolveTargetEnrollment(student.student_enrollments, safeYearId) ||
+      student.student_enrollments[0] ||
+      null;
 
     const ayg = enrollment?.academic_year_grades || null;
     const assignment = enrollment?.student_fee_assignments?.[0] || null;
@@ -534,7 +563,11 @@ export class StudentLedgerService {
   /**
    * Retrieve detailed fee assessments and fee structures for a student.
    */
-  public static async getStudentAssessments(orgId: string, studentId: string) {
+  public static async getStudentAssessments(
+    orgId: string,
+    studentId: string,
+    academicYearId?: string,
+  ) {
     if (!orgId) throw new Error('Tenant organization ID is required');
     const safeOrgId = toSafeUuid(orgId) || orgId;
     const safeStudentId = toSafeUuid(studentId);
@@ -543,18 +576,15 @@ export class StudentLedgerService {
       err.statusCode = 400;
       throw err;
     }
+    const safeYearId = toSafeUuid(academicYearId);
 
     // Verify student belongs to tenant
     const student: any = await prisma.students.findFirst({
       where: { student_id: safeStudentId, org_id: safeOrgId },
       include: {
         student_enrollments: {
-          where: { status: 'active' },
-          include: {
-            academic_year_grades: {
-              include: { academic_years: true, grades: true },
-            },
-          },
+          orderBy: { created_at: 'desc' },
+          include: this.ledgerEnrollmentInclude,
         },
       },
     });
@@ -582,7 +612,10 @@ export class StudentLedgerService {
       orderBy: { charge_date: 'asc' },
     });
 
-    const activeEnrollment = student.student_enrollments[0] || null;
+    const activeEnrollment =
+      this.resolveTargetEnrollment(student.student_enrollments, safeYearId) ||
+      student.student_enrollments[0] ||
+      null;
     const assignment = activeEnrollment?.student_fee_assignments?.[0] || null;
 
     const formattedCharges = charges.map((c: any) => {
