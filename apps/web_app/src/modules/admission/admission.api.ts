@@ -538,6 +538,8 @@ export const admissionApi = {
       offer_expiry_date?: string;
       conditions?: string;
       force_reissue?: boolean;
+      fee_structure_id?: string;
+      installment_plan_id?: string;
     },
   ) => apiClient.post(`/v1/applications/${applicationId}/offer/generate`, payload || {}),
 
