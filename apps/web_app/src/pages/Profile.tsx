@@ -443,6 +443,22 @@ export const Profile = () => {
                       Linked
                     </span>
                   </div>
+
+                  <div className="pt-3 border-t border-slate-100 dark:border-neutral-800 flex flex-wrap gap-3">
+                    <a
+                      href="/privacy-policy"
+                      className="text-xs font-bold text-[#063F40] dark:text-[#E7B76A] hover:underline"
+                    >
+                      Privacy Policy
+                    </a>
+                    <span className="text-slate-300 dark:text-neutral-700">•</span>
+                    <a
+                      href="/account-deletion"
+                      className="text-xs font-bold text-red-600 dark:text-red-400 hover:underline"
+                    >
+                      Request Account Deletion
+                    </a>
+                  </div>
                 </div>
               </div>
             </div>

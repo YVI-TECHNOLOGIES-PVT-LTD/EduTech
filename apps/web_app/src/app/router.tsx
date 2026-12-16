@@ -30,6 +30,8 @@ const StudentLife = React.lazy(() => import('../pages/StudentLife'));
 const Achievements = React.lazy(() => import('../pages/Achievements'));
 const Events = React.lazy(() => import('../pages/Events'));
 const Contact = React.lazy(() => import('../pages/Contact'));
+const PrivacyPolicyPage = React.lazy(() => import('../pages/PrivacyPolicyPage'));
+const AccountDeletionPage = React.lazy(() => import('../pages/AccountDeletionPage'));
 const Notifications = React.lazy(() => import('../pages/Notifications'));
 const EnquiryPage = React.lazy(() => import('../modules/admission/pages/public/EnquiryPage'));
 const EnquirySuccessPage = React.lazy(
@@ -122,6 +124,8 @@ export const AppRoutes: React.FC = () => {
           <Route path="/achievements" element={<Achievements />} />
           <Route path="/events" element={<Events />} />
           <Route path="/contact" element={<Contact />} />
+          <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+          <Route path="/account-deletion" element={<AccountDeletionPage />} />
           <Route path="/notifications" element={<Notifications />} />
         </Route>
 

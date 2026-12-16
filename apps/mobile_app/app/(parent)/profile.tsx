@@ -7,7 +7,9 @@ import {
   TouchableOpacity,
   Alert,
   StyleSheet,
+  Linking,
 } from 'react-native';
+import { ENV } from '../../src/config/env';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { Image as ExpoImage } from 'expo-image';
@@ -317,6 +319,49 @@ export default function ParentProfileScreen() {
             <View style={styles.preferenceValuePill}>
               <Text style={styles.preferenceValueText}>{isDark ? 'Dark Mode' : 'Light Mode'}</Text>
             </View>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={() => {
+              const origin = new URL(ENV.PARENT_WEB_URL).origin;
+              Linking.openURL(`${origin}/privacy-policy`);
+            }}
+            style={styles.preferenceRow}
+            accessibilityRole="button"
+            accessibilityLabel="Open Privacy Policy"
+          >
+            <View style={styles.infoLabelContainer}>
+              <Feather name="shield" size={16} color={DESIGN_TOKENS.colors.primary} />
+              <Text
+                style={[
+                  styles.infoLabel,
+                  { color: isDark ? '#94A3B8' : DESIGN_TOKENS.colors.textSecondary },
+                ]}
+              >
+                Privacy Policy
+              </Text>
+            </View>
+            <Feather name="external-link" size={14} color={DESIGN_TOKENS.colors.primary} />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={() => {
+              const origin = new URL(ENV.PARENT_WEB_URL).origin;
+              Linking.openURL(`${origin}/account-deletion`);
+            }}
+            style={styles.preferenceRow}
+            accessibilityRole="button"
+            accessibilityLabel="Request Account Deletion"
+          >
+            <View style={styles.infoLabelContainer}>
+              <Feather name="trash-2" size={16} color={DESIGN_TOKENS.colors.danger} />
+              <Text style={[styles.infoLabel, { color: DESIGN_TOKENS.colors.danger }]}>
+                Request Account Deletion
+              </Text>
+            </View>
+            <Feather name="external-link" size={14} color={DESIGN_TOKENS.colors.danger} />
           </TouchableOpacity>
         </View>
 

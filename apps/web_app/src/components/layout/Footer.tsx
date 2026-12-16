@@ -35,6 +35,8 @@ const footerLinks = {
     { label: 'Notifications', href: '/notifications' },
     { label: 'Vision & Mission', href: '/vision-mission' },
     { label: 'Leadership', href: '/leadership' },
+    { label: 'Privacy Policy', href: '/privacy-policy' },
+    { label: 'Account Deletion', href: '/account-deletion' },
   ],
 };
 
@@ -184,9 +186,19 @@ export function Footer() {
                 </a>
               ))}
             </div>
-            <p className="text-sm text-primary-foreground/60 text-center md:text-right">
-              © {new Date().getFullYear()} {SCHOOL_INFO.name}. All rights reserved.
-            </p>
+            <div className="flex flex-wrap items-center justify-center md:justify-end gap-4 text-sm text-primary-foreground/75">
+              <Link to="/privacy-policy" className="hover:text-gold transition-colors">
+                Privacy Policy
+              </Link>
+              <span>•</span>
+              <Link to="/account-deletion" className="hover:text-gold transition-colors">
+                Account Deletion
+              </Link>
+              <span>•</span>
+              <span className="text-primary-foreground/60">
+                © {new Date().getFullYear()} {SCHOOL_INFO.name}. All rights reserved.
+              </span>
+            </div>
           </div>
         </div>
       </div>

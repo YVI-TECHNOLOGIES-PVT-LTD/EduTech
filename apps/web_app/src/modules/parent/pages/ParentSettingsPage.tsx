@@ -273,12 +273,28 @@ export const ParentSettingsPage: React.FC = () => {
               Manage your signed-in guardian profile details, phone verification status, and account
               password on your My Profile page.
             </p>
-            <div>
+            <div className="flex flex-wrap gap-2">
               <Button
                 onClick={() => navigate('/app/parent/profile')}
                 className="rounded-xl text-xs"
               >
                 Open My Profile &amp; Security
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => navigate('/privacy-policy')}
+                className="rounded-xl text-xs"
+              >
+                Privacy Policy
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => navigate('/account-deletion')}
+                className="rounded-xl text-xs text-destructive border-destructive/30 hover:bg-destructive/10"
+              >
+                Request Account Deletion
               </Button>
             </div>
           </Card>

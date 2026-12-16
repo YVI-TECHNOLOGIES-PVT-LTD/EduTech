@@ -71,6 +71,16 @@ export const Footer: React.FC = () => {
                 Admission Enquiry
               </Link>
             </li>
+            <li>
+              <Link to="/privacy-policy" className="hover:text-white transition-colors">
+                Privacy Policy
+              </Link>
+            </li>
+            <li>
+              <Link to="/account-deletion" className="hover:text-white transition-colors">
+                Account Deletion
+              </Link>
+            </li>
           </ul>
         </div>
 
@@ -95,8 +105,16 @@ export const Footer: React.FC = () => {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12 pt-8 border-t border-white/10 text-center text-emerald-100/50">
-        <p>© 2026 EduLyf ERP. All rights reserved.</p>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12 pt-8 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-emerald-100/75">
+        <p>© 2026 EduLyfe ERP. All rights reserved.</p>
+        <div className="flex items-center gap-5">
+          <Link to="/privacy-policy" className="hover:text-white transition-colors">
+            Privacy Policy
+          </Link>
+          <Link to="/account-deletion" className="hover:text-white transition-colors">
+            Account Deletion
+          </Link>
+        </div>
       </div>
     </footer>
   );

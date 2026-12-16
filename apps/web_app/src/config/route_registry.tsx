@@ -67,6 +67,11 @@ const BulkOperations = React.lazy(() =>
     default: m.BulkOperations,
   })),
 );
+const AccountDeletionRequestsPage = React.lazy(() =>
+  import('../modules/admin/pages/AccountDeletionRequestsPage').then((m) => ({
+    default: m.AccountDeletionRequestsPage,
+  })),
+);
 const ExecutiveOverview = React.lazy(() =>
   import('../modules/common/executive/ExecutiveOverview').then((m) => ({
     default: m.ExecutiveOverview,
@@ -624,6 +629,13 @@ export const ROUTE_REGISTRY: RouteConfig[] = [
   {
     path: 'admin/ai-oversight',
     element: <AdminAiOversightPage />,
+    layout: 'dashboard',
+    permission: 'admin.dashboard.view',
+    guardType: 'admin',
+  },
+  {
+    path: 'admin/account-deletion',
+    element: <AccountDeletionRequestsPage />,
     layout: 'dashboard',
     permission: 'admin.dashboard.view',
     guardType: 'admin',

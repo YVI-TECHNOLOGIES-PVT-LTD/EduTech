@@ -37,6 +37,7 @@ import parentPortalRouter from './modules/parent-management/routes/parent-portal
 import { academicRouter as academicManagementRouter } from './modules/academic-management/routes/academic.routes';
 import { staffRouter as staffManagementRouter } from './modules/staff-management/routes/staff.routes';
 import { userRouter as userManagementRouter } from './modules/user-management/routes/user.routes';
+import { accountDeletionRouter } from './modules/user-management/routes/account-deletion.routes';
 import { chatbotRouter } from './modules/chatbot/routes/chatbot.routes';
 import { notificationRouter, NotificationSubscriber } from './modules/notifications';
 import { communicationRouter } from './modules/communication/communication.routes';
@@ -837,6 +838,10 @@ router.use('/staff', staffManagementRouter);
 // User & Role Administration Module (Phase 3.7)
 router.use('/v1/users', userManagementRouter);
 router.use('/users', userManagementRouter);
+
+// Account Deletion & Data Retention Workflow
+router.use('/v1/account-deletion', accountDeletionRouter);
+router.use('/account-deletion', accountDeletionRouter);
 
 // Notification Management Module
 router.use('/v1/notifications', notificationRouter);
