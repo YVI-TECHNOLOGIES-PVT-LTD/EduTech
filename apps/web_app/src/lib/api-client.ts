@@ -14,10 +14,10 @@ const getBaseUrl = () => {
 };
 
 export const API_TIMEOUTS = {
-  READ: 15000,
-  MUTATION: 30000,
-  UPLOAD: 60000,
-  WORKFLOW: 60000,
+  READ: 45000,
+  MUTATION: 60000,
+  UPLOAD: 90000,
+  WORKFLOW: 90000,
 } as const;
 
 export const apiClient = axios.create({
