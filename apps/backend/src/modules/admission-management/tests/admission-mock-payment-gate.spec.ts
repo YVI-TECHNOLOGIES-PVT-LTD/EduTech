@@ -4,6 +4,7 @@ import path from 'path';
 import prisma from '../../../lib/prismaClient';
 import { AdmissionOnboardingWorkflowService } from '../services/admission-onboarding-workflow.service';
 import { StudentOnboardingWorkflowService } from '../services/student-onboarding-workflow.service';
+import { AdmissionDecisionService } from '../services/admission.decision.service';
 import { StudentService } from '../../student-management/services/student.service';
 
 async function runTests() {
@@ -683,7 +684,141 @@ async function runTests() {
     );
     assert.ok(reportsRepo.includes('MOCK_PAYMENT_GATEWAY'));
     console.log('PASS 7: Finance governance verified');
-    console.log('ALL 7 END-TO-END TEST SUITES PASSED!');
+
+    // 8. Mixed academic_year_id fallback, persisted Admin Fee Structure Selection, & single-pass recordDecision
+    const prevAygFindFirst = (prisma as any).academic_year_grades?.findFirst;
+    const prevDecUpsert = (prisma.admission_decisions as any).upsert;
+    const prevAppFindFirst = prisma.admissions_applications.findFirst;
+    const prevAdmDocsFindMany = prisma.admission_documents.findMany;
+    try {
+      if ((prisma as any).academic_year_grades) {
+        (prisma as any).academic_year_grades.findFirst = async () => null;
+      }
+      const mixedApp: any = {
+        ...mockApp,
+        application_id: 'app-mixed-ay',
+        academic_year_id: 'ay-empty-2027',
+        academic_years: { academic_year_id: 'ay-empty-2027', academic_year_name: '2027-2028' },
+        admission_decisions: decisionRow,
+        students: null,
+        leads: {
+          ...mockApp.leads,
+          academic_year_grades: {
+            ...mockApp.leads.academic_year_grades,
+            grade_id: 'g-1',
+          },
+        },
+      };
+      const resolvedMixedAyg =
+        await StudentOnboardingWorkflowService.resolveApplicationAcademicYearGradeContext(mixedApp);
+      assert.strictEqual(resolvedMixedAyg.grade_id, 'g-1');
+      assert.strictEqual(resolvedMixedAyg.grade_name, 'Grade 1');
+      assert.strictEqual(resolvedMixedAyg.academic_year_grade_id, 'ayg-1');
+
+      const prevFeeFindFirst = (prisma.fee_structures as any).findFirst;
+      const crossAyStructure = {
+        ...feeStructureObj,
+        fee_structure_id: '11111111-1111-4111-8111-999999999999',
+        name: 'Cross-AY Published Fee Structure',
+        academic_year_grade_id: 'ayg-cross',
+        academic_year_grades: {
+          academic_year_grade_id: 'ayg-cross',
+          academic_year_id: 'ay-2026',
+          grade_id: 'g-1',
+          grades: { grade_name: 'Grade 1' },
+          academic_years: { academic_year_id: 'ay-2026', academic_year_name: '2026-2027' },
+        },
+      };
+      (prisma.fee_structures as any).findFirst = async (args: any) =>
+        args?.where?.fee_structure_id === crossAyStructure.fee_structure_id
+          ? crossAyStructure
+          : null;
+
+      await AdmissionOnboardingWorkflowService.saveFeeStructureSelection(
+        'app-1',
+        'admin-1',
+        { fee_structure_id: crossAyStructure.fee_structure_id },
+        mockApp,
+      );
+      const q1Persisted = await AdmissionOnboardingWorkflowService.calculateFirstQuarterFee(
+        'app-1',
+        'org-1',
+      );
+      assert.strictEqual(
+        q1Persisted.fee_structure_id,
+        crossAyStructure.fee_structure_id,
+        'calculateFirstQuarterFee must resolve persisted Admin fee_structure_id selection when omitted in options',
+      );
+
+      // Single-pass recordDecision verification: counts findFirst hits on admissions_applications
+      (prisma.admission_documents as any).findMany = async () => [
+        {
+          document_id: 'doc-1',
+          application_id: 'app-1',
+          document_type_id: 'dt-1',
+          original_file_name: 'birth.pdf',
+          verify_status: 'verified',
+          uploaded_at: new Date(),
+        },
+      ];
+      let appFindFirstCalls = 0;
+      (prisma.admissions_applications as any).findFirst = async (args: any) => {
+        appFindFirstCalls += 1;
+        return prevAppFindFirst(args);
+      };
+      (prisma.admission_decisions as any).upsert = async (args: any) => {
+        decisionRow = { ...decisionRow, ...args.update };
+        return decisionRow;
+      };
+      notificationsStore.length = 0;
+      const recorded = await AdmissionDecisionService.recordDecision(
+        'app-1',
+        'admin-1',
+        {
+          decision_status: 'approved',
+          scholarship_percentage: 10,
+          scholarship_status: 'approved',
+          fee_structure_id: crossAyStructure.fee_structure_id,
+          installment_plan_id: instPlanObj.installment_plan_id,
+        },
+        'org-1',
+      );
+      assert.strictEqual(recorded.decision_status, 'approved');
+      assert.strictEqual(
+        appFindFirstCalls,
+        1,
+        'recordDecision should reuse loaded application without redundant findById roundtrips',
+      );
+      const latestOfferNotif = [...notificationsStore]
+        .reverse()
+        .find((n) => n.type === 'ADMISSION_OFFER_STATE');
+      assert.ok(latestOfferNotif, 'recordDecision must save ADMISSION_OFFER_STATE');
+      assert.strictEqual(
+        latestOfferNotif.metadata.delivery_status,
+        'sent',
+        'Offer should be marked sent in a single pass during approval',
+      );
+      assert.strictEqual(
+        latestOfferNotif.metadata.fee_breakdown.fee_structure_id,
+        crossAyStructure.fee_structure_id,
+      );
+
+      (prisma.fee_structures as any).findFirst = prevFeeFindFirst;
+      console.log(
+        'PASS 8: Mixed AY fallback, persisted Fee Structure Selection, & single-pass recordDecision verified',
+      );
+    } finally {
+      if ((prisma as any).academic_year_grades && prevAygFindFirst) {
+        (prisma as any).academic_year_grades.findFirst = prevAygFindFirst;
+      }
+      if (prevDecUpsert) {
+        (prisma.admission_decisions as any).upsert = prevDecUpsert;
+      }
+      (prisma.admission_documents as any).findMany = prevAdmDocsFindMany;
+      (prisma.admissions_applications as any).findFirst = prevAppFindFirst;
+    }
+
+    console.log('ALL 8 END-TO-END TEST SUITES PASSED!');
   } finally {
     Object.assign(prisma.admissions_applications, {
       findFirst: orig.appFindFirst,

@@ -23,6 +23,8 @@ const generateOfferSchema = z.object({
   offer_expiry_date: z.string().optional(),
   conditions: z.string().trim().max(2000).optional(),
   force_reissue: z.boolean().optional(),
+  fee_structure_id: z.string().uuid().optional(),
+  installment_plan_id: z.string().uuid().optional(),
 });
 
 const respondOfferSchema = z.object({

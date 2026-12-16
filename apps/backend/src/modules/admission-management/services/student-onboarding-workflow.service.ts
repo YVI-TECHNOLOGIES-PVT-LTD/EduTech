@@ -521,7 +521,7 @@ export class StudentOnboardingWorkflowService {
         app.org_id,
         txResult.student.student_id,
         authorUuid,
-        app.academic_year_id,
+        q1Breakdown.academic_year_id || app.academic_year_id,
       ).catch((syncErr: any) => {
         logger.warn('[StudentOnboardingWorkflow] Admission scholarship sync notice:', {
           applicationId,
@@ -742,6 +742,10 @@ export class StudentOnboardingWorkflowService {
       confirmation_status: record.confirmation_status,
       enrollment_id: txResult.enrollment.enrollment_id,
       student_fee_assignment_id: assignmentId,
+      assigned_fee_structure_id: q1Breakdown.fee_structure_id,
+      charges_count: charges.length,
+      dues_count: allDues.length,
+      is_idempotent_replay: Boolean((assignmentResult as any).is_idempotent_replay),
       first_term_due_ids: firstTermDueIds,
     };
   }
@@ -1734,8 +1738,9 @@ export class StudentOnboardingWorkflowService {
         },
         include: { grades: true, academic_years: true },
       });
-    } else if (leadAyg) {
-      resolvedAyg = leadAyg;
+    }
+    if (!resolvedAyg) {
+      resolvedAyg = enrollmentAyg || leadAyg || null;
     }
 
     if (!resolvedAyg?.academic_year_grade_id) {
@@ -1965,48 +1970,92 @@ export class StudentOnboardingWorkflowService {
       input.fee_structure_id,
     );
 
+    const [, precomputedQ1Breakdown] = await Promise.all([
+      AdmissionOnboardingWorkflowService.saveFeeStructureSelection(
+        applicationId,
+        actorId,
+        {
+          fee_structure_id: input.fee_structure_id,
+          installment_plan_id: input.installment_plan_id,
+        },
+        app,
+      ),
+      AdmissionOnboardingWorkflowService.calculateFirstQuarterFee(
+        applicationId,
+        app.org_id,
+        actorId,
+        false,
+        {
+          fee_structure_id: input.fee_structure_id,
+          installment_plan_id: input.installment_plan_id,
+          preloadedApp: app,
+          preloadedFeeStructure: validatedStructure,
+          skipSavedSelectionLookup: true,
+        },
+      ),
+    ]);
+
     // Ensure provisional student & provisional enrollment exist (creates/retrieves atomically)
     const prov = await this.createProvisionalStudentAndEnrollment(
       applicationId,
       actorId,
       app.org_id,
+      precomputedQ1Breakdown,
     );
 
-    // If Admin explicitly picked a published fee structure for a different AYG while enrollment
-    // is still provisional without an existing fee assignment, align the provisional enrollment
-    // to the chosen fee structure's academic_year_grade_id so StudentLedgerService validates cleanly.
-    const existingEnrollment = await prisma.student_enrollments.findUnique({
-      where: { enrollment_id: prov.enrollment_id },
-      select: { academic_year_grade_id: true, remarks: true },
-    });
-    if (
-      existingEnrollment &&
-      existingEnrollment.academic_year_grade_id !== validatedStructure.academic_year_grade_id &&
-      (existingEnrollment.remarks || '').includes('[CONFIRMATION_STATUS:provisional]')
-    ) {
-      const existingAssignment = await prisma.student_fee_assignments.findFirst({
-        where: { enrollment_id: prov.enrollment_id },
-        select: { student_fee_assignment_id: true },
-      });
-      if (!existingAssignment) {
-        await prisma.student_enrollments.update({
-          where: { enrollment_id: prov.enrollment_id },
-          data: {
-            academic_year_grade_id: validatedStructure.academic_year_grade_id,
-            updated_at: new Date(),
-            updated_by: actorId || undefined,
-          },
-        });
-      }
-    }
+    const alreadyAlignedAndAssigned =
+      prov.assigned_fee_structure_id === input.fee_structure_id &&
+      prov.enrollment?.academic_year_grade_id === validatedStructure.academic_year_grade_id;
 
-    const assignmentResult = await StudentLedgerService.assignFeeStructure(app.org_id, actorId, {
-      studentId: prov.student.student_id,
-      feeStructureId: input.fee_structure_id,
-      enrollmentId: prov.enrollment_id,
-      installmentPlanId: input.installment_plan_id,
-      notes: `Admin Fee Assignment (${app.application_number})`,
-    });
+    let assignmentResult: {
+      student_fee_assignment_id: string;
+      charges_count?: number;
+      dues_count?: number;
+      is_idempotent_replay?: boolean;
+    } = {
+      student_fee_assignment_id: prov.student_fee_assignment_id,
+      charges_count: prov.charges_count,
+      dues_count: prov.dues_count,
+      is_idempotent_replay: prov.is_idempotent_replay,
+    };
+
+    if (!alreadyAlignedAndAssigned) {
+      // If Admin explicitly picked a published fee structure for a different AYG while enrollment
+      // is still provisional without an existing fee assignment, align the provisional enrollment
+      // to the chosen fee structure's academic_year_grade_id so StudentLedgerService validates cleanly.
+      const existingEnrollment = await prisma.student_enrollments.findUnique({
+        where: { enrollment_id: prov.enrollment_id },
+        select: { academic_year_grade_id: true, remarks: true },
+      });
+      if (
+        existingEnrollment &&
+        existingEnrollment.academic_year_grade_id !== validatedStructure.academic_year_grade_id &&
+        (existingEnrollment.remarks || '').includes('[CONFIRMATION_STATUS:provisional]')
+      ) {
+        const existingAssignment = await prisma.student_fee_assignments.findFirst({
+          where: { enrollment_id: prov.enrollment_id },
+          select: { student_fee_assignment_id: true },
+        });
+        if (!existingAssignment) {
+          await prisma.student_enrollments.update({
+            where: { enrollment_id: prov.enrollment_id },
+            data: {
+              academic_year_grade_id: validatedStructure.academic_year_grade_id,
+              updated_at: new Date(),
+              updated_by: actorId || undefined,
+            },
+          });
+        }
+      }
+
+      assignmentResult = await StudentLedgerService.assignFeeStructure(app.org_id, actorId, {
+        studentId: prov.student.student_id,
+        feeStructureId: input.fee_structure_id,
+        enrollmentId: prov.enrollment_id,
+        installmentPlanId: input.installment_plan_id,
+        notes: `Admin Fee Assignment (${app.application_number})`,
+      });
+    }
 
     const finStatus = await this.getProvisionalFinanceAndPaymentStatus(
       prov.student.student_id,

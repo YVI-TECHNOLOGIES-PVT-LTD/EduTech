@@ -19,9 +19,20 @@ export class AdmissionDecisionService {
       throw new ApplicationNotFoundError(applicationId);
     }
 
-    // Document Completeness Gate for Approval
+    // Document Completeness Gate & Published Fee Structure Validation for Approval (in parallel)
+    let validatedFeeStructure: any = null;
     if (dto.decision_status === admission_decision_status.approved) {
-      const [uploadedDocs, mandatoryDocTypes] = await Promise.all([
+      const feeValidationPromise = dto.fee_structure_id
+        ? import('./student-onboarding-workflow.service').then(
+            ({ StudentOnboardingWorkflowService }) =>
+              StudentOnboardingWorkflowService.validatePublishedFeeStructureForApplication(
+                app,
+                dto.fee_structure_id!,
+              ),
+          )
+        : Promise.resolve(null);
+
+      const [uploadedDocs, mandatoryDocTypes, feeStruct] = await Promise.all([
         prisma.admission_documents.findMany({
           where: { application_id: applicationId },
           select: { document_id: true, document_type_id: true, verify_status: true },
@@ -30,7 +41,9 @@ export class AdmissionDecisionService {
           where: { org_id: app.org_id, is_mandatory: true, is_active: true },
           select: { document_type_id: true, document_name: true },
         }),
+        feeValidationPromise,
       ]);
+      validatedFeeStructure = feeStruct;
 
       if (uploadedDocs.length === 0) {
         throw new ApplicationValidationError(
@@ -75,18 +88,35 @@ export class AdmissionDecisionService {
       // Note: lead_stage enum does not have a 'withdrawn' stage, so leads.stage remains unchanged.
     }
 
-    if (dto.decision_status === admission_decision_status.approved && dto.fee_structure_id) {
-      const { StudentOnboardingWorkflowService } =
-        await import('./student-onboarding-workflow.service');
-      await StudentOnboardingWorkflowService.validatePublishedFeeStructureForApplication(
-        app,
-        dto.fee_structure_id,
-      );
-    }
+    const effectiveOfferExpiryIso =
+      dto.decision_status === admission_decision_status.approved
+        ? dto.offer_expiry_date && dto.offer_expiry_date.trim() !== ''
+          ? new Date(dto.offer_expiry_date).toISOString()
+          : new Date(Date.now() + 14 * 86400000).toISOString()
+        : dto.offer_expiry_date;
+
+    const effectiveScholarshipPct =
+      dto.decision_status === admission_decision_status.approved &&
+      dto.scholarship_percentage !== undefined
+        ? (dto.scholarship_status || 'approved') === 'approved'
+          ? dto.scholarship_percentage
+          : 0
+        : dto.scholarship_percentage;
+
+    const decisionDtoForTx: RecordDecisionDto = {
+      ...dto,
+      offer_expiry_date: effectiveOfferExpiryIso,
+      scholarship_percentage: effectiveScholarshipPct,
+    };
 
     // Atomic transaction for decision + application status + lead stage sync
     const decision = await prisma.$transaction(async (tx) => {
-      const dec = await AdmissionDecisionRepository.upsert(applicationId, createdBy, dto, tx);
+      const dec = await AdmissionDecisionRepository.upsert(
+        applicationId,
+        createdBy,
+        decisionDtoForTx,
+        tx,
+      );
       if (targetStatus) {
         await tx.admissions_applications.update({
           where: { application_id: applicationId },
@@ -138,63 +168,86 @@ export class AdmissionDecisionService {
         timestamp: new Date().toISOString(),
       });
 
-      // Apply scholarship/concession assessment & generate Offer Letter using selected Finance Fee Structure
+      // Apply scholarship/concession assessment & generate+send Offer Letter using selected Finance Fee Structure.
+      // Heavy provisional student/ledger creation runs cleanly on Offer Acceptance (respondToOffer)
+      // or via Offer Workspace, keeping approval response fast and timeout-free.
+      let workflowWarning: string | null = null;
+      const appWithDecision = {
+        ...app,
+        status: targetStatus || app.status,
+        admission_decisions: decision,
+      };
       try {
         const { AdmissionOnboardingWorkflowService } =
           await import('./admission-onboarding-workflow.service');
-        if (dto.scholarship_percentage !== undefined || dto.concession_value !== undefined) {
-          await AdmissionOnboardingWorkflowService.assessScholarship(
-            applicationId,
-            createdBy,
-            {
-              scholarship_name: 'Admission Merit Scholarship',
-              scholarship_type: 'merit',
-              scholarship_mode: 'percentage',
-              scholarship_value: dto.scholarship_percentage ?? 0,
-              scholarship_status: dto.scholarship_status || 'approved',
-              concession_name: 'Admission Concession',
-              concession_mode: dto.concession_mode || 'fixed_amount',
-              concession_value: dto.concession_value ?? 0,
-              concession_status: dto.concession_status || 'recommended',
-            },
-            app.org_id,
-          );
-        }
+
+        const saveSelectionPromise = dto.fee_structure_id
+          ? AdmissionOnboardingWorkflowService.saveFeeStructureSelection(
+              applicationId,
+              createdBy,
+              {
+                fee_structure_id: dto.fee_structure_id,
+                installment_plan_id: dto.installment_plan_id || undefined,
+              },
+              appWithDecision,
+            )
+          : Promise.resolve(null);
+
+        const scholarshipPromise =
+          dto.scholarship_percentage !== undefined || dto.concession_value !== undefined
+            ? AdmissionOnboardingWorkflowService.assessScholarship(
+                applicationId,
+                createdBy,
+                {
+                  scholarship_name: 'Admission Merit Scholarship',
+                  scholarship_type: 'merit',
+                  scholarship_mode: 'percentage',
+                  scholarship_value: dto.scholarship_percentage ?? 0,
+                  scholarship_status: dto.scholarship_status || 'approved',
+                  concession_name: 'Admission Concession',
+                  concession_mode: dto.concession_mode || 'fixed_amount',
+                  concession_value: dto.concession_value ?? 0,
+                  concession_status: dto.concession_status || 'recommended',
+                },
+                app.org_id,
+                { preloadedApp: appWithDecision, skipDecisionSync: true },
+              )
+            : Promise.resolve(undefined);
+
+        const [, assessedScholarship] = await Promise.all([
+          saveSelectionPromise,
+          scholarshipPromise,
+        ]);
+
         await AdmissionOnboardingWorkflowService.generateOfferAndMockPayment(
           applicationId,
           createdBy,
           {
-            offer_expiry_date: dto.offer_expiry_date || undefined,
+            offer_expiry_date: effectiveOfferExpiryIso || undefined,
             expiry_days: 14,
             force_reissue: Boolean(dto.fee_structure_id),
             fee_structure_id: dto.fee_structure_id || undefined,
             installment_plan_id: dto.installment_plan_id || undefined,
+            auto_send_to_parent: true,
+            preloadedApp: appWithDecision,
+            preloadedFeeStructure: validatedFeeStructure || undefined,
+            preloadedAssessment: assessedScholarship,
+            skipDocumentGate: true,
+            skipSelectionSave: true,
           },
           app.org_id,
         );
-        await AdmissionOnboardingWorkflowService.sendOfferToParent(
-          applicationId,
-          createdBy,
-          app.org_id,
-        );
-        if (dto.fee_structure_id) {
-          const { StudentOnboardingWorkflowService } =
-            await import('./student-onboarding-workflow.service');
-          await StudentOnboardingWorkflowService.assignFeeStructureByAdmin(
-            applicationId,
-            createdBy,
-            {
-              fee_structure_id: dto.fee_structure_id,
-              installment_plan_id: dto.installment_plan_id || undefined,
-            },
-            app.org_id,
-          );
-        }
       } catch (offerErr: any) {
-        logger.warn('Auto offer/mock-payment generation skipped after approval', {
+        workflowWarning = offerErr?.message || 'Offer workflow post-approval step skipped';
+        const logFn = dto.fee_structure_id ? logger.error.bind(logger) : logger.warn.bind(logger);
+        logFn('Auto offer/mock-payment generation skipped after approval', {
           applicationId,
+          feeStructureId: dto.fee_structure_id || null,
           reason: offerErr?.message,
         });
+      }
+      if (workflowWarning) {
+        return { ...decision, workflow_warning: workflowWarning };
       }
     } else if (dto.decision_status === admission_decision_status.rejected) {
       await AdmissionEvents.publish(ApplicationEventType.REJECTED, {

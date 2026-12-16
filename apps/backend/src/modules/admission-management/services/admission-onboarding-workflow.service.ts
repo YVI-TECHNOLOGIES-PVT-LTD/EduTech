@@ -141,15 +141,24 @@ export interface CashPaymentRequestState {
   transaction_reference?: string | null;
 }
 
+export interface SelectedFeeStructureState {
+  fee_structure_id: string;
+  installment_plan_id: string | null;
+  selected_at: string;
+  selected_by: string | null;
+}
+
 const ENTITY_OFFER = 'admission_offer';
 const ENTITY_MOCK_PAYMENT = 'admission_mock_payment';
 const ENTITY_ONBOARDING = 'admission_onboarding';
 const ENTITY_CASH_REQUEST = 'admission_cash_request';
+const ENTITY_FEE_SELECTION = 'admission_fee_selection';
 const TYPE_SCHOLARSHIP = 'ADMISSION_SCHOLARSHIP_ASSESSMENT';
 const TYPE_OFFER = 'ADMISSION_OFFER_STATE';
 const TYPE_MOCK_PAYMENT = 'ADMISSION_MOCK_PAYMENT_STATE';
 const TYPE_ONBOARDING = 'ADMISSION_ONBOARDING_ACTIVATED';
 const TYPE_CASH_REQUEST = 'ADMISSION_Q1_CASH_REQUEST';
+const TYPE_FEE_SELECTION = 'ADMISSION_FEE_STRUCTURE_SELECTED';
 
 function roundMoney(val: number): number {
   return Math.round((Number(val) || 0) * 100) / 100;
@@ -237,6 +246,58 @@ export class AdmissionOnboardingWorkflowService {
   }
 
   /**
+   * Persist Admin's explicit published Fee Structure & Installment Plan selection on the application
+   * so offer generation, offer backfill, and provisional onboarding retain it across AY boundaries.
+   */
+  static async saveFeeStructureSelection(
+    applicationId: string,
+    actorId: string | null,
+    input: { fee_structure_id: string; installment_plan_id?: string | null },
+    existingApp?: any,
+  ): Promise<SelectedFeeStructureState | null> {
+    if (!input.fee_structure_id) return null;
+    if (typeof (prisma.notifications as any)?.create !== 'function') return null;
+
+    const app = existingApp || (await AdmissionRepository.findById(applicationId));
+    if (!app) return null;
+
+    const state: SelectedFeeStructureState = {
+      fee_structure_id: input.fee_structure_id,
+      installment_plan_id: input.installment_plan_id || null,
+      selected_at: new Date().toISOString(),
+      selected_by: actorId,
+    };
+
+    await this.saveWorkflowEvent({
+      app,
+      actorId,
+      entityType: ENTITY_FEE_SELECTION,
+      type: TYPE_FEE_SELECTION,
+      title: 'Admission Fee Structure Selected',
+      message: `Admin selected published fee structure (${input.fee_structure_id}) for ${app.application_number || applicationId}.`,
+      metadata: state,
+    });
+
+    return state;
+  }
+
+  static async getSavedFeeStructureSelection(
+    applicationId: string,
+  ): Promise<SelectedFeeStructureState | null> {
+    if (typeof (prisma.notifications as any)?.findFirst !== 'function') return null;
+    try {
+      const saved = await this.getLatestMetadata<SelectedFeeStructureState>(
+        applicationId,
+        ENTITY_FEE_SELECTION,
+        TYPE_FEE_SELECTION,
+      );
+      return saved?.fee_structure_id ? saved : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Step 3: Scholarship & Concession Assessment (approved-only applies to Q1 payable).
    */
   static async assessScholarship(
@@ -244,8 +305,10 @@ export class AdmissionOnboardingWorkflowService {
     actorId: string | null,
     input: ScholarshipAssessmentInput,
     orgId?: string,
+    internalOptions?: { preloadedApp?: any; skipDecisionSync?: boolean },
   ): Promise<ScholarshipAssessmentState> {
-    const app = await AdmissionRepository.findById(applicationId, orgId);
+    const app =
+      internalOptions?.preloadedApp || (await AdmissionRepository.findById(applicationId, orgId));
     if (!app) throw new ApplicationNotFoundError(applicationId);
 
     if (
@@ -309,14 +372,22 @@ export class AdmissionOnboardingWorkflowService {
         ? state.scholarship_value
         : 0;
 
-    await prisma.admission_decisions.update({
-      where: { application_id: applicationId },
-      data: {
-        scholarship_percentage: effectiveApprovedPct,
-        updated_at: new Date(),
-        updated_by: isValidUuid(actorId) ? actorId : undefined,
-      },
-    });
+    const currentPct =
+      app.admission_decisions.scholarship_percentage !== null &&
+      app.admission_decisions.scholarship_percentage !== undefined
+        ? Number(app.admission_decisions.scholarship_percentage)
+        : null;
+
+    if (!internalOptions?.skipDecisionSync || currentPct !== effectiveApprovedPct) {
+      await prisma.admission_decisions.update({
+        where: { application_id: applicationId },
+        data: {
+          scholarship_percentage: effectiveApprovedPct,
+          updated_at: new Date(),
+          updated_by: isValidUuid(actorId) ? actorId : undefined,
+        },
+      });
+    }
 
     await this.saveWorkflowEvent({
       app,
@@ -340,13 +411,22 @@ export class AdmissionOnboardingWorkflowService {
     orgId?: string,
     userId?: string | null,
     isParentOnly?: boolean,
-    options?: { fee_structure_id?: string; installment_plan_id?: string },
+    options?: {
+      fee_structure_id?: string;
+      installment_plan_id?: string;
+      preloadedApp?: any;
+      preloadedFeeStructure?: any;
+      preloadedAssessment?: ScholarshipAssessmentState | null;
+      skipSavedSelectionLookup?: boolean;
+    },
   ): Promise<FirstQuarterFeeBreakdown> {
-    const app = await AdmissionRepository.findById(
-      applicationId,
-      orgId,
-      isParentOnly ? userId || undefined : undefined,
-    );
+    const app =
+      options?.preloadedApp ||
+      (await AdmissionRepository.findById(
+        applicationId,
+        orgId,
+        isParentOnly ? userId || undefined : undefined,
+      ));
     if (!app) throw new ApplicationNotFoundError(applicationId);
 
     const { StudentOnboardingWorkflowService } =
@@ -358,41 +438,61 @@ export class AdmissionOnboardingWorkflowService {
       grade_name: string | null;
       academic_year_name: string | null;
     } | null = null;
-    try {
-      aygContext =
-        await StudentOnboardingWorkflowService.resolveApplicationAcademicYearGradeContext(app);
-    } catch {
-      aygContext = null;
+    if (!options?.preloadedFeeStructure) {
+      try {
+        aygContext =
+          await StudentOnboardingWorkflowService.resolveApplicationAcademicYearGradeContext(app);
+      } catch {
+        aygContext = null;
+      }
     }
 
-    const feeStructure = options?.fee_structure_id
-      ? await prisma.fee_structures.findFirst({
-          where: {
-            fee_structure_id: options.fee_structure_id,
-            status: 'published',
-            academic_year_grades: {
-              academic_years: { org_id: app.org_id },
+    let resolvedFeeStructureId = options?.fee_structure_id;
+    let resolvedInstallmentPlanId = options?.installment_plan_id;
+
+    if (!resolvedFeeStructureId && !options?.skipSavedSelectionLookup) {
+      const savedSelection = await this.getSavedFeeStructureSelection(applicationId);
+      if (savedSelection?.fee_structure_id) {
+        resolvedFeeStructureId = savedSelection.fee_structure_id;
+        if (!resolvedInstallmentPlanId && savedSelection.installment_plan_id) {
+          resolvedInstallmentPlanId = savedSelection.installment_plan_id;
+        }
+      } else {
+        const provisionalEnrollmentId = app.students?.student_enrollments?.[0]?.enrollment_id;
+        if (
+          provisionalEnrollmentId &&
+          typeof (prisma as any).student_fee_assignments?.findFirst === 'function'
+        ) {
+          const activeAssignment = await prisma.student_fee_assignments.findFirst({
+            where: {
+              enrollment_id: provisionalEnrollmentId,
+              status: 'active',
+              student_enrollments: {
+                students: { org_id: app.org_id },
+              },
             },
-          },
-          include: {
-            fee_components: {
-              orderBy: { display_order: 'asc' },
-            },
-            academic_year_grades: {
-              include: { grades: true, academic_years: true },
-            },
-          },
-        })
-      : aygContext
+            orderBy: { assigned_at: 'desc' },
+            select: { fee_structure_id: true, installment_plan_id: true },
+          });
+          if (activeAssignment?.fee_structure_id) {
+            resolvedFeeStructureId = activeAssignment.fee_structure_id;
+            if (!resolvedInstallmentPlanId && activeAssignment.installment_plan_id) {
+              resolvedInstallmentPlanId = activeAssignment.installment_plan_id;
+            }
+          }
+        }
+      }
+    }
+
+    const feeStructure =
+      options?.preloadedFeeStructure ||
+      (resolvedFeeStructureId
         ? await prisma.fee_structures.findFirst({
             where: {
+              fee_structure_id: resolvedFeeStructureId,
               status: 'published',
               academic_year_grades: {
-                academic_years: {
-                  org_id: app.org_id,
-                  academic_year_id: aygContext.academic_year_id,
-                },
-                grade_id: aygContext.grade_id,
+                academic_years: { org_id: app.org_id },
               },
             },
             include: {
@@ -404,11 +504,38 @@ export class AdmissionOnboardingWorkflowService {
               },
             },
           })
-        : null;
+        : aygContext
+          ? await prisma.fee_structures.findFirst({
+              where: {
+                status: 'published',
+                academic_year_grades: {
+                  academic_years: {
+                    org_id: app.org_id,
+                    academic_year_id: aygContext.academic_year_id,
+                  },
+                  grade_id: aygContext.grade_id,
+                },
+              },
+              include: {
+                fee_components: {
+                  orderBy: { display_order: 'asc' },
+                },
+                academic_year_grades: {
+                  include: { grades: true, academic_years: true },
+                },
+              },
+            })
+          : null);
 
     if (!feeStructure || feeStructure.fee_components.length === 0) {
-      const gradeLabel = aygContext?.grade_name || 'this Grade';
-      const ayLabel = aygContext?.academic_year_name || app.academic_year_id;
+      const gradeLabel =
+        aygContext?.grade_name ||
+        app.leads?.academic_year_grades?.grades?.grade_name ||
+        'this Grade';
+      const ayLabel =
+        aygContext?.academic_year_name ||
+        app.academic_years?.academic_year_name ||
+        app.academic_year_id;
       throw new ApplicationValidationError(
         `Published Fee Structure with components is missing for ${gradeLabel} (${ayLabel}). Configure and publish a Fee Structure before generating an offer.`,
       );
@@ -427,10 +554,10 @@ export class AdmissionOnboardingWorkflowService {
     const resolvedGradeName =
       feeStructure.academic_year_grades?.grades?.grade_name || aygContext?.grade_name || null;
 
-    const installmentPlan = options?.installment_plan_id
+    const installmentPlan = resolvedInstallmentPlanId
       ? await prisma.installment_plans.findFirst({
           where: {
-            installment_plan_id: options.installment_plan_id,
+            installment_plan_id: resolvedInstallmentPlanId,
             org_id: app.org_id,
             status: 'published',
           },
@@ -462,7 +589,9 @@ export class AdmissionOnboardingWorkflowService {
       );
     }
 
-    const components = feeStructure.fee_components.map((comp) => {
+    const components: FirstQuarterFeeBreakdown['components'] = (
+      feeStructure.fee_components || []
+    ).map((comp: any) => {
       const annual = Number(comp.amount);
       const q1 = comp.is_mandatory ? roundMoney((annual * q1Percentage) / 100) : 0;
       return {
@@ -486,11 +615,14 @@ export class AdmissionOnboardingWorkflowService {
     }
 
     // Retrieve scholarship & concession assessment
-    let assessment = await this.getLatestMetadata<ScholarshipAssessmentState>(
-      applicationId,
-      ENTITY_OFFER,
-      TYPE_SCHOLARSHIP,
-    );
+    let assessment: ScholarshipAssessmentState | null =
+      options?.preloadedAssessment !== undefined
+        ? options.preloadedAssessment
+        : await this.getLatestMetadata<ScholarshipAssessmentState>(
+            applicationId,
+            ENTITY_OFFER,
+            TYPE_SCHOLARSHIP,
+          );
 
     // Fallback to admission_decisions.scholarship_percentage if no explicit assessment record exists yet
     if (
@@ -626,10 +758,16 @@ export class AdmissionOnboardingWorkflowService {
       force_reissue?: boolean;
       fee_structure_id?: string;
       installment_plan_id?: string;
+      auto_send_to_parent?: boolean;
+      preloadedApp?: any;
+      preloadedFeeStructure?: any;
+      preloadedAssessment?: ScholarshipAssessmentState | null;
+      skipDocumentGate?: boolean;
+      skipSelectionSave?: boolean;
     },
     orgId?: string,
   ): Promise<OfferWorkflowState> {
-    const app = await AdmissionRepository.findById(applicationId, orgId);
+    const app = input.preloadedApp || (await AdmissionRepository.findById(applicationId, orgId));
     if (!app) throw new ApplicationNotFoundError(applicationId);
 
     if (
@@ -641,18 +779,33 @@ export class AdmissionOnboardingWorkflowService {
       );
     }
 
-    await this.assertDocumentsSubmittedForOffer(applicationId, app.org_id);
+    if (!input.skipDocumentGate) {
+      await this.assertDocumentsSubmittedForOffer(applicationId, app.org_id);
+    }
 
-    const existingOffer = await this.getLatestMetadata<OfferWorkflowState>(
-      applicationId,
-      ENTITY_OFFER,
-      TYPE_OFFER,
-    );
+    if (input.fee_structure_id && !input.skipSelectionSave) {
+      await this.saveFeeStructureSelection(
+        applicationId,
+        actorId,
+        {
+          fee_structure_id: input.fee_structure_id,
+          installment_plan_id: input.installment_plan_id,
+        },
+        app,
+      );
+    }
 
-    const feeBreakdown = await this.calculateFirstQuarterFee(applicationId, orgId, null, false, {
-      fee_structure_id: input.fee_structure_id,
-      installment_plan_id: input.installment_plan_id,
-    });
+    const [existingOffer, feeBreakdown] = await Promise.all([
+      this.getLatestMetadata<OfferWorkflowState>(applicationId, ENTITY_OFFER, TYPE_OFFER),
+      this.calculateFirstQuarterFee(applicationId, orgId, null, false, {
+        fee_structure_id: input.fee_structure_id,
+        installment_plan_id: input.installment_plan_id,
+        preloadedApp: app,
+        preloadedFeeStructure: input.preloadedFeeStructure,
+        preloadedAssessment: input.preloadedAssessment,
+        skipSavedSelectionLookup: Boolean(input.skipSelectionSave && input.fee_structure_id),
+      }),
+    ]);
 
     // Prevent duplicate active offer unless force_reissue or previous was declined/expired or fee changed
     if (existingOffer && !input.force_reissue && existingOffer.parent_response !== 'declined') {
@@ -660,7 +813,9 @@ export class AdmissionOnboardingWorkflowService {
         existingOffer.offer_expiry_date && new Date(existingOffer.offer_expiry_date) < new Date();
       const samePayable =
         existingOffer.fee_breakdown?.final_q1_payable === feeBreakdown.final_q1_payable;
-      if (!isExpired && samePayable) {
+      const sameStructure =
+        existingOffer.fee_breakdown?.fee_structure_id === feeBreakdown.fee_structure_id;
+      if (!isExpired && samePayable && sameStructure) {
         return existingOffer;
       }
     }
@@ -671,14 +826,19 @@ export class AdmissionOnboardingWorkflowService {
       : new Date(Date.now() + (input.expiry_days || 14) * 86400000);
     const expiryIso = expiryDate.toISOString();
 
-    await prisma.admission_decisions.update({
-      where: { application_id: applicationId },
-      data: {
-        offer_expiry_date: expiryDate,
-        updated_at: new Date(),
-        updated_by: isValidUuid(actorId) ? actorId : undefined,
-      },
-    });
+    const existingExpiryMs = app.admission_decisions?.offer_expiry_date
+      ? new Date(app.admission_decisions.offer_expiry_date).getTime()
+      : null;
+    if (!existingExpiryMs || Math.abs(existingExpiryMs - expiryDate.getTime()) > 60000) {
+      await prisma.admission_decisions.update({
+        where: { application_id: applicationId },
+        data: {
+          offer_expiry_date: expiryDate,
+          updated_at: new Date(),
+          updated_by: isValidUuid(actorId) ? actorId : undefined,
+        },
+      });
+    }
 
     const appShort = (app.application_number || app.application_id.slice(0, 8))
       .replace(/[^A-Za-z0-9]/g, '')
@@ -711,12 +871,12 @@ export class AdmissionOnboardingWorkflowService {
       offer_number: offerNumber,
       version,
       template_id: input.template_id || 'Standard_Offer_2026',
-      delivery_status: 'generated',
+      delivery_status: input.auto_send_to_parent ? 'sent' : 'generated',
       parent_response: 'pending',
       issued_at: nowIso,
       issued_by: actorId,
-      sent_at: null,
-      sent_by: null,
+      sent_at: input.auto_send_to_parent ? nowIso : null,
+      sent_by: input.auto_send_to_parent ? actorId : null,
       responded_at: null,
       responded_by: null,
       response_remarks: null,
@@ -728,25 +888,30 @@ export class AdmissionOnboardingWorkflowService {
       mock_payment: mockPayment,
     };
 
-    await this.saveWorkflowEvent({
-      app,
-      actorId,
-      entityType: ENTITY_OFFER,
-      type: TYPE_OFFER,
-      title: `Offer Letter Generated (${offerNumber})`,
-      message: `Offer ${offerNumber} generated for ${feeBreakdown.grade_name || 'Grade'}. Net Q1 Payable: INR ${feeBreakdown.final_q1_payable}.`,
-      metadata: offerState,
-    });
-
-    await this.saveWorkflowEvent({
-      app,
-      actorId,
-      entityType: ENTITY_MOCK_PAYMENT,
-      type: TYPE_MOCK_PAYMENT,
-      title: `Mock Q1 Payment Request Created (${mockRef})`,
-      message: `DEMO / MOCK PAYMENT request ${mockRef} created for INR ${feeBreakdown.final_q1_payable}.`,
-      metadata: mockPayment,
-    });
+    await Promise.all([
+      this.saveWorkflowEvent({
+        app,
+        actorId,
+        entityType: ENTITY_OFFER,
+        type: TYPE_OFFER,
+        title: input.auto_send_to_parent
+          ? `Admission Offer & Q1 Payment Link Sent (${offerNumber})`
+          : `Offer Letter Generated (${offerNumber})`,
+        message: input.auto_send_to_parent
+          ? `Your admission offer (${offerNumber}) is ready. Review Q1 fee (INR ${feeBreakdown.final_q1_payable}) and accept to proceed to DEMO / MOCK PAYMENT.`
+          : `Offer ${offerNumber} generated for ${feeBreakdown.grade_name || 'Grade'}. Net Q1 Payable: INR ${feeBreakdown.final_q1_payable}.`,
+        metadata: offerState,
+      }),
+      this.saveWorkflowEvent({
+        app,
+        actorId,
+        entityType: ENTITY_MOCK_PAYMENT,
+        type: TYPE_MOCK_PAYMENT,
+        title: `Mock Q1 Payment Request Created (${mockRef})`,
+        message: `DEMO / MOCK PAYMENT request ${mockRef} created for INR ${feeBreakdown.final_q1_payable}.`,
+        metadata: mockPayment,
+      }),
+    ]);
 
     return offerState;
   }
@@ -1322,14 +1487,18 @@ export class AdmissionOnboardingWorkflowService {
         const generated = await this.generateOfferAndMockPayment(
           applicationId,
           app.admission_decisions.decided_by || userId || null,
-          { expiry_days: 14 },
+          {
+            expiry_days: 14,
+            fee_structure_id: feePreview.fee_structure_id,
+            installment_plan_id: feePreview.installment_plan_id || undefined,
+            auto_send_to_parent: true,
+            preloadedApp: app,
+            skipDocumentGate: true,
+            skipSelectionSave: true,
+          },
           app.org_id,
         );
-        offer = await this.sendOfferToParent(
-          applicationId,
-          app.admission_decisions.decided_by || userId || null,
-          app.org_id,
-        );
+        offer = generated;
         mockPayment = generated.mock_payment;
       } catch (autoErr: any) {
         logger.warn('On-demand offer backfill skipped', {

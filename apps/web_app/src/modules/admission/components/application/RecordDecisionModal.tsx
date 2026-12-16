@@ -227,6 +227,12 @@ export const RecordDecisionModal: React.FC<RecordDecisionModalProps> = ({
 
       const result = await makeDecision(payload).unwrap();
       onSuccess?.(result);
+      if ((result as any)?.workflow_warning) {
+        setErrorMsg(
+          `Decision saved, but fee/offer setup reported: ${(result as any).workflow_warning}`,
+        );
+        return;
+      }
       onClose();
     } catch (err: any) {
       console.error('[RecordDecision Error]:', err);

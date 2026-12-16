@@ -53,6 +53,7 @@ export function OfferWorkspace({ applications, isLoading, refetch }: OfferWorksp
   );
   const [feeOptions, setFeeOptions] = useState<{
     fee_structures: any[];
+    all_published_fee_structures?: any[];
     installment_plans: any[];
   } | null>(null);
   const [selectedStructureId, setSelectedStructureId] = useState<string>('');
@@ -98,10 +99,26 @@ export function OfferWorkspace({ applications, isLoading, refetch }: OfferWorksp
       const fsData = fsRes?.data || fsRes;
       if (fsData) {
         setFeeOptions(fsData);
-        if (!selectedStructureId && fsData.fee_structures?.[0]) {
-          setSelectedStructureId(fsData.fee_structures[0].fee_structure_id);
+        const allStructures =
+          fsData.all_published_fee_structures && fsData.all_published_fee_structures.length > 0
+            ? fsData.all_published_fee_structures
+            : fsData.fee_structures || [];
+        const preselectedId = data?.fee_breakdown?.fee_structure_id;
+        if (preselectedId && allStructures.some((s: any) => s.fee_structure_id === preselectedId)) {
+          setSelectedStructureId(preselectedId);
+        } else if (
+          selectedStructureId &&
+          !allStructures.some((s: any) => s.fee_structure_id === selectedStructureId)
+        ) {
+          setSelectedStructureId('');
         }
-        if (!selectedPlanId && fsData.installment_plans?.[0]) {
+        const preselectedPlanId = data?.fee_breakdown?.installment_plan_id;
+        if (
+          preselectedPlanId &&
+          fsData.installment_plans?.some((p: any) => p.installment_plan_id === preselectedPlanId)
+        ) {
+          setSelectedPlanId(preselectedPlanId);
+        } else if (!selectedPlanId && fsData.installment_plans?.[0]) {
           setSelectedPlanId(fsData.installment_plans[0].installment_plan_id);
         }
       }
@@ -192,6 +209,8 @@ export function OfferWorkspace({ applications, isLoading, refetch }: OfferWorksp
           template_id: template,
           expiry_days: 14,
           force_reissue: true,
+          fee_structure_id: selectedStructureId || undefined,
+          installment_plan_id: selectedPlanId || undefined,
         });
         toast.success('Offer letter & DEMO / MOCK PAYMENT request generated');
       } else if (action === 'send') {
@@ -589,13 +608,40 @@ export function OfferWorkspace({ applications, isLoading, refetch }: OfferWorksp
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <select
                             value={selectedStructureId}
-                            onChange={(e) => setSelectedStructureId(e.target.value)}
+                            onChange={(e) => {
+                              const nextId = e.target.value;
+                              setSelectedStructureId(nextId);
+                              const allStructures =
+                                feeOptions.all_published_fee_structures &&
+                                feeOptions.all_published_fee_structures.length > 0
+                                  ? feeOptions.all_published_fee_structures
+                                  : feeOptions.fee_structures || [];
+                              const chosen = allStructures.find(
+                                (f: any) => f.fee_structure_id === nextId,
+                              );
+                              if (
+                                chosen?.academic_year_id &&
+                                feeOptions.installment_plans?.length
+                              ) {
+                                const matchingPlan = feeOptions.installment_plans.find(
+                                  (p: any) => p.academic_year_id === chosen.academic_year_id,
+                                );
+                                if (matchingPlan) {
+                                  setSelectedPlanId(matchingPlan.installment_plan_id);
+                                }
+                              }
+                            }}
                             className="border rounded-lg px-2.5 py-1.5 bg-white dark:bg-background"
                           >
                             <option value="">Select Fee Structure...</option>
-                            {(feeOptions.fee_structures || []).map((fs: any) => (
+                            {(feeOptions.all_published_fee_structures &&
+                            feeOptions.all_published_fee_structures.length > 0
+                              ? feeOptions.all_published_fee_structures
+                              : feeOptions.fee_structures || []
+                            ).map((fs: any) => (
                               <option key={fs.fee_structure_id} value={fs.fee_structure_id}>
-                                {fs.name} ({fs.grade_name})
+                                {fs.name} ({fs.grade_name || 'Grade'}
+                                {fs.academic_year_name ? ` • ${fs.academic_year_name}` : ''})
                               </option>
                             ))}
                           </select>
