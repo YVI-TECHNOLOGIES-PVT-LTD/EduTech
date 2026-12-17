@@ -18,13 +18,14 @@ import {
   ArrowDown,
   ArrowUpCircle,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 import { ImportWizard } from '../../../components/import/ImportWizard';
 
 import { AssignSectionModal } from '../components/AssignSectionModal';
 
 export const StudentList = () => {
+  const navigate = useNavigate();
   const { hasPermission, user } = useAuth(); // Assuming useAuth provides 'user.roles' or 'hasPermission'
   const [data, setData] = useState<any[]>([]);
   const [page, setPage] = useState(1);
@@ -308,7 +309,11 @@ export const StudentList = () => {
                   const studentId = student.student_id || student.id;
 
                   return (
-                    <tr key={studentId} className="group hover:bg-gray-50 transition-colors">
+                    <tr
+                      key={studentId}
+                      onClick={() => navigate(`/app/students/${studentId}`)}
+                      className="group hover:bg-gray-50 transition-colors cursor-pointer"
+                    >
                       <td className="px-4 py-3 text-sm text-gray-600 font-medium">
                         {(page - 1) * limit + index + 1}
                       </td>
@@ -337,7 +342,7 @@ export const StudentList = () => {
                       >
                         {displayAddress}
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-2">
                           <button
                             onClick={() => {

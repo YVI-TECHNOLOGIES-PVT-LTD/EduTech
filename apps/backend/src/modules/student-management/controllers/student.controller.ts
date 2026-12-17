@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { StudentService } from '../services/student.service';
+import { StudentProfileAggregateService } from '../services/student-profile-aggregate.service';
 import { StudentIdentityLinkageService } from '../services/student-identity-linkage.service';
 import { RollNumberService } from '../services/roll-number.service';
 import { getAuthenticatedOrgId, requireAuthenticatedOrgId } from '../../../utils/tenant-context';
@@ -75,6 +76,73 @@ export class StudentController {
           error: 'Forbidden: Students can only access their own profile',
           code: 'FORBIDDEN_STUDENT_OWNERSHIP',
         });
+      }
+
+      return res.json(result);
+    } catch (error: any) {
+      if (error instanceof ParentError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
+      if (error instanceof StudentError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
+      return res.status(500).json({ error: error.message || 'Internal server error' });
+    }
+  }
+
+  static async getCompleteProfile(req: Request, res: Response) {
+    try {
+      const { id } = req.params;
+      const user = (req as any).context?.user || (req as any).user;
+      const roles = (user?.roles || []).map((r: string) => String(r).toUpperCase());
+      const permissions = (user?.permissions || []) as string[];
+      const isPrivileged = roles.some((r: string) =>
+        [
+          'ADMIN',
+          'ORG_ADMIN',
+          'SUPERADMIN',
+          'SUPER_ADMIN',
+          'ADMISSION_OFFICER',
+          'STAFF',
+          'FRONT_OFFICE',
+          'TEACHER',
+          'FACULTY',
+          'FINANCE_ADMIN',
+          'ACCOUNTANT',
+          'BURSAR',
+        ].includes(r),
+      );
+      const isSuperAdmin = roles.includes('SUPERADMIN') || roles.includes('SUPER_ADMIN');
+      const isParentOnly = roles.includes('PARENT') && !isPrivileged;
+      const isStudentOnly = roles.includes('STUDENT') && !isPrivileged && !roles.includes('PARENT');
+
+      if (isParentOnly && user?.id) {
+        await ParentStudentLifecycleService.assertParentCanAccessStudent(user.id, id, user.org_id);
+      }
+
+      const result = await StudentProfileAggregateService.getCompleteProfile(id, {
+        roles,
+        permissions,
+      });
+
+      if (!isSuperAdmin && user?.org_id && result?.org_id && result.org_id !== user.org_id) {
+        return res.status(403).json({
+          error: 'Forbidden: Cross-tenant student access is denied',
+          code: 'FORBIDDEN_CROSS_TENANT',
+        });
+      }
+
+      if (isStudentOnly && user?.id) {
+        const studentRow = await prisma.students.findUnique({
+          where: { student_id: id },
+          select: { user_id: true },
+        });
+        if (studentRow?.user_id !== user.id) {
+          return res.status(403).json({
+            error: 'Forbidden: Students can only access their own profile',
+            code: 'FORBIDDEN_STUDENT_OWNERSHIP',
+          });
+        }
       }
 
       return res.json(result);

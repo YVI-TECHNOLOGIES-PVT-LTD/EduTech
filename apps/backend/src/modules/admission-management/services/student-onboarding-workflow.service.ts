@@ -1146,6 +1146,18 @@ export class StudentOnboardingWorkflowService {
       consent_responses: mergedConsents,
     };
 
+    if (app.students?.student_id) {
+      await prisma.students.update({
+        where: { student_id: app.students.student_id },
+        data: {
+          onboarding_status:
+            existing?.confirmation_status === 'confirmed' ? 'completed' : 'in_progress',
+          onboarding_started_at: app.students.onboarding_started_at || new Date(),
+          updated_at: new Date(),
+        },
+      });
+    }
+
     await this.saveRecord({
       app,
       actorId,
@@ -1299,6 +1311,16 @@ export class StudentOnboardingWorkflowService {
     // 4. Atomic Transaction: persist validated onboarding profile updates AND automatically finalize student & enrollment (ENROLLED)
     const txResult = await prisma.$transaction(
       async (tx) => {
+        const submittedAtDate = existingRecord?.submitted_at
+          ? new Date(existingRecord.submitted_at)
+          : new Date();
+        const startedAtDate = existingRecord?.started_at
+          ? new Date(existingRecord.started_at)
+          : submittedAtDate;
+        const completedAtDate = existingRecord?.completed_at
+          ? new Date(existingRecord.completed_at)
+          : submittedAtDate;
+
         const student = await tx.students.update({
           where: { student_id: currentConfig.student_id },
           data: {
@@ -1309,6 +1331,10 @@ export class StudentOnboardingWorkflowService {
             dob: mergedStudent.dob ? new Date(mergedStudent.dob) : undefined,
             gender: (mergedStudent.gender as any) || undefined,
             nationality: mergedStudent.nationality?.trim() || null,
+            onboarding_status: 'completed',
+            onboarding_started_at: startedAtDate,
+            onboarding_submitted_at: submittedAtDate,
+            onboarding_completed_at: completedAtDate,
             updated_at: new Date(),
             updated_by: authorUuid,
           },
@@ -1354,6 +1380,125 @@ export class StudentOnboardingWorkflowService {
               stage: 'enrolled',
               updated_at: new Date(),
               updated_by: authorUuid,
+            },
+          });
+        }
+
+        // Persist residential & permanent addresses idempotently into SIS addresses + student_address_links
+        if (mergedAddress.residential_line1?.trim() && mergedAddress.residential_city?.trim()) {
+          const existingResLink = await tx.student_address_links.findFirst({
+            where: { student_id: student.student_id, address_type: 'residential' },
+          });
+          let residentialAddressId: string;
+          if (existingResLink) {
+            await tx.addresses.update({
+              where: { address_id: existingResLink.address_id },
+              data: {
+                address_line_1: mergedAddress.residential_line1.trim(),
+                city: mergedAddress.residential_city.trim(),
+                state: mergedAddress.residential_state?.trim() || null,
+                postal_code: mergedAddress.residential_postal_code?.trim() || null,
+                updated_at: new Date(),
+              },
+            });
+            residentialAddressId = existingResLink.address_id;
+          } else {
+            const createdAddr = await tx.addresses.create({
+              data: {
+                org_id: app.org_id,
+                address_line_1: mergedAddress.residential_line1.trim(),
+                city: mergedAddress.residential_city.trim(),
+                state: mergedAddress.residential_state?.trim() || null,
+                postal_code: mergedAddress.residential_postal_code?.trim() || null,
+              },
+            });
+            residentialAddressId = createdAddr.address_id;
+            await tx.student_address_links.create({
+              data: {
+                student_id: student.student_id,
+                address_id: residentialAddressId,
+                address_type: 'residential',
+                is_primary: true,
+              },
+            });
+          }
+
+          const existingPermLink = await tx.student_address_links.findFirst({
+            where: { student_id: student.student_id, address_type: 'permanent' },
+          });
+
+          if (mergedAddress.same_as_permanent !== false) {
+            if (!existingPermLink) {
+              await tx.student_address_links.create({
+                data: {
+                  student_id: student.student_id,
+                  address_id: residentialAddressId,
+                  address_type: 'permanent',
+                  is_primary: false,
+                },
+              });
+            }
+          } else if (
+            mergedAddress.permanent_line1?.trim() &&
+            mergedAddress.permanent_city?.trim()
+          ) {
+            if (existingPermLink && existingPermLink.address_id !== residentialAddressId) {
+              await tx.addresses.update({
+                where: { address_id: existingPermLink.address_id },
+                data: {
+                  address_line_1: mergedAddress.permanent_line1.trim(),
+                  city: mergedAddress.permanent_city.trim(),
+                  state: mergedAddress.permanent_state?.trim() || null,
+                  postal_code: mergedAddress.permanent_postal_code?.trim() || null,
+                  updated_at: new Date(),
+                },
+              });
+            } else if (!existingPermLink) {
+              const permAddr = await tx.addresses.create({
+                data: {
+                  org_id: app.org_id,
+                  address_line_1: mergedAddress.permanent_line1.trim(),
+                  city: mergedAddress.permanent_city.trim(),
+                  state: mergedAddress.permanent_state?.trim() || null,
+                  postal_code: mergedAddress.permanent_postal_code?.trim() || null,
+                },
+              });
+              await tx.student_address_links.create({
+                data: {
+                  student_id: student.student_id,
+                  address_id: permAddr.address_id,
+                  address_type: 'permanent',
+                  is_primary: false,
+                },
+              });
+            }
+          }
+        }
+
+        // Persist primary emergency contact idempotently into student_emergency_contacts
+        if (mergedEmergency.contact_name?.trim() && mergedEmergency.phone?.trim()) {
+          await tx.student_emergency_contacts.upsert({
+            where: {
+              student_id_priority: {
+                student_id: student.student_id,
+                priority: 1,
+              },
+            },
+            create: {
+              student_id: student.student_id,
+              contact_name: mergedEmergency.contact_name.trim(),
+              relationship: mergedEmergency.relationship?.trim() || null,
+              phone: mergedEmergency.phone.trim(),
+              alternate_phone: mergedEmergency.alternate_phone?.trim() || null,
+              priority: 1,
+              pickup_authorized: true,
+            },
+            update: {
+              contact_name: mergedEmergency.contact_name.trim(),
+              relationship: mergedEmergency.relationship?.trim() || null,
+              phone: mergedEmergency.phone.trim(),
+              alternate_phone: mergedEmergency.alternate_phone?.trim() || null,
+              updated_at: new Date(),
             },
           });
         }

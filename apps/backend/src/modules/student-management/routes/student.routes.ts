@@ -100,6 +100,11 @@ studentRouter.post(
 studentRouter.get('/', checkPermission(StudentPolicy.canViewAll()), StudentController.search);
 studentRouter.get('/:id', checkPermission(StudentPolicy.canView()), StudentController.getById);
 studentRouter.get(
+  '/:id/profile',
+  checkPermission(StudentPolicy.canView()),
+  StudentController.getCompleteProfile,
+);
+studentRouter.get(
   '/:id/documents',
   checkPermission(StudentPolicy.canView()),
   StudentDocumentController.getStudentDocuments,

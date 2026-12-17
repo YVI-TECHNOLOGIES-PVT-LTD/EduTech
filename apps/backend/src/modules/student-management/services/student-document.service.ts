@@ -93,14 +93,42 @@ export class StudentDocumentService {
       }),
     ]);
 
-    const docByTypeId = new Map<string, any>();
-    for (const d of uploadedDocs) {
-      if (!docByTypeId.has(d.document_type_id)) {
-        docByTypeId.set(d.document_type_id, d);
+    const uuidNameRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const realTypeIds = new Set(
+      docTypes
+        .filter((dt) => !uuidNameRegex.test((dt.document_name || '').trim()))
+        .map((dt) => dt.document_type_id.toLowerCase()),
+    );
+
+    // Map corrupted UUID-named document_types back to their real document_type_id
+    const aliasToRealTypeId = new Map<string, string>();
+    for (const dt of docTypes) {
+      const trimmedName = (dt.document_name || '').trim().toLowerCase();
+      if (uuidNameRegex.test(trimmedName) && realTypeIds.has(trimmedName)) {
+        aliasToRealTypeId.set(dt.document_type_id, trimmedName);
       }
     }
 
-    const items = docTypes.map((dt) => {
+    // Deduplicate configured document_types by document_type_id and normalized document_name
+    const seenNames = new Set<string>();
+    const cleanDocTypes = docTypes.filter((dt) => {
+      const trimmed = (dt.document_name || '').trim();
+      if (!trimmed || uuidNameRegex.test(trimmed)) return false;
+      const norm = trimmed.toLowerCase();
+      if (seenNames.has(norm)) return false;
+      seenNames.add(norm);
+      return true;
+    });
+
+    const docByTypeId = new Map<string, any>();
+    for (const d of uploadedDocs) {
+      const canonicalTypeId = aliasToRealTypeId.get(d.document_type_id) || d.document_type_id;
+      if (!docByTypeId.has(canonicalTypeId)) {
+        docByTypeId.set(canonicalTypeId, d);
+      }
+    }
+
+    const items = cleanDocTypes.map((dt) => {
       const doc = docByTypeId.get(dt.document_type_id) || null;
       const verifier = doc?.users_admission_documents_verified_byTousers;
       return {

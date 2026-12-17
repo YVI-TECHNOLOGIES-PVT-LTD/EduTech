@@ -9,7 +9,6 @@ import {
   ParentErrorState,
   ParentLoadingSkeleton,
   ParentNoChildrenState,
-  ParentUnsupportedNotice,
 } from '../components/ParentStates';
 
 export const ParentAcademicProgressPage: React.FC = () => {
@@ -65,16 +64,6 @@ export const ParentAcademicProgressPage: React.FC = () => {
             <ParentErrorState onRetry={refetch} />
           ) : data ? (
             <div className="space-y-6">
-              {/* Transparent Database Governance Disclosure */}
-              <ParentUnsupportedNotice
-                title="Student Marks, Attendance & Verified Mastery Tracking Are Not Yet Enabled"
-                description="To ensure complete academic integrity, this portal reports only verified school records. Student attendance logs, term examination marks/GPA, and assignment submission scores are not supported in the finalized Stage-1 database schema."
-                details={[
-                  'Available below: Published curriculum plans, scheduled syllabus unit timelines, and official learning outcome counts.',
-                  'Unsupported in Stage-1 DB: Daily attendance percentages, report card marks, and individual topic completion checks.',
-                ]}
-              />
-
               {/* Summary Strip derived solely from published syllabus timelines */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <Card className="p-5 rounded-2xl border-border bg-card space-y-1.5">
