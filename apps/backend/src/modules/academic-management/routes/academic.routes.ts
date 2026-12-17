@@ -8,6 +8,7 @@ import { SectionController } from '../controllers/section.controller';
 import { FacultyAssignmentController } from '../controllers/faculty-assignment.controller';
 import { AcademicYearGradeController } from '../controllers/academic-year-grade.controller';
 import { AcademicDashboardController } from '../controllers/academic-dashboard.controller';
+import { ClassroomDirectoryController } from '../controllers/classroom-directory.controller';
 import { BoardController } from '../controllers/board.controller';
 import { LearningResourceController } from '../controllers/learning-resource.controller';
 import { CurriculumController } from '../controllers/curriculum.controller';
@@ -50,6 +51,27 @@ academicRouter.get(
   '/years/:id/structure',
   checkPermission(AcademicPolicy.canView()),
   AcademicDashboardController.getStructureTree,
+);
+
+// ============================================================================
+// CLASSROOM DIRECTORY (CENTRALIZED CLASS, SECTION, STUDENT, SUBJECT & TEACHER VIEW)
+// ============================================================================
+academicRouter.get(
+  '/classroom-directory',
+  checkPermission(AcademicPolicy.canView()),
+  ClassroomDirectoryController.getDirectory,
+);
+
+academicRouter.get(
+  '/classroom-directory/sections/:id',
+  checkPermission(AcademicPolicy.canView()),
+  ClassroomDirectoryController.getSectionDetail,
+);
+
+academicRouter.get(
+  '/classroom-directory/sections/:id/students',
+  checkPermission(AcademicPolicy.canView()),
+  ClassroomDirectoryController.getSectionStudents,
 );
 
 // ============================================================================
@@ -929,6 +951,24 @@ academicRouter.get(
   '/teacher/curriculum',
   checkPermission(AcademicPolicy.canAccessTeacherWorkspace()),
   TeacherContextController.getCurriculum,
+);
+
+academicRouter.get(
+  '/teacher/unit-progress',
+  checkPermission(AcademicPolicy.canAccessTeacherWorkspace()),
+  TeacherContextController.getUnitProgress,
+);
+
+academicRouter.put(
+  '/teacher/unit-progress',
+  checkPermission(AcademicPolicy.canAccessTeacherWorkspace()),
+  TeacherContextController.updateUnitProgress,
+);
+
+academicRouter.get(
+  '/teacher/unit-progress/:unitId/history',
+  checkPermission(AcademicPolicy.canAccessTeacherWorkspace()),
+  TeacherContextController.getUnitProgressHistory,
 );
 
 academicRouter.get(

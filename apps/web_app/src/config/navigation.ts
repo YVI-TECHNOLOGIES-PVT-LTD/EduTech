@@ -705,6 +705,12 @@ export const ADMIN_NAVIGATION: NavigationGroup[] = [
       { id: 'adm_people', title: 'People Directory', url: '/app/people', icon: Users },
       { id: 'adm_students', title: 'Students', url: '/app/people/students', icon: GraduationCap },
       { id: 'adm_staff', title: 'Staff Directory', url: '/app/people/staff', icon: UserRoundCog },
+      {
+        id: 'adm_classroom_directory',
+        title: 'Classroom Directory',
+        url: '/app/admin/classroom-directory',
+        icon: Presentation,
+      },
     ],
   },
   {

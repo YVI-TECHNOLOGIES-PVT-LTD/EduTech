@@ -271,6 +271,21 @@ const StudentList = React.lazy(() =>
     default: m.StudentList,
   })),
 );
+const StudentDetailsPage = React.lazy(() =>
+  import('../modules/student/pages/StudentDetailsPage').then((m) => ({
+    default: m.StudentDetailsPage,
+  })),
+);
+const ClassroomDirectoryPage = React.lazy(() =>
+  import('../modules/admin/pages/ClassroomDirectoryPage').then((m) => ({
+    default: m.ClassroomDirectoryPage,
+  })),
+);
+const ClassroomDetailPage = React.lazy(() =>
+  import('../modules/admin/pages/ClassroomDetailPage').then((m) => ({
+    default: m.ClassroomDetailPage,
+  })),
+);
 const StaffHrDashboard = React.lazy(() =>
   import('../modules/dashboard/components/StaffHrDashboard').then((m) => ({
     default: m.StaffHrDashboard,
@@ -634,6 +649,20 @@ export const ROUTE_REGISTRY: RouteConfig[] = [
     guardType: 'admin',
   },
   {
+    path: 'admin/classroom-directory',
+    element: <ClassroomDirectoryPage />,
+    layout: 'dashboard',
+    permission: 'ACADEMIC_VIEW',
+    guardType: 'admin',
+  },
+  {
+    path: 'admin/classroom-directory/:sectionId',
+    element: <ClassroomDetailPage />,
+    layout: 'dashboard',
+    permission: 'ACADEMIC_VIEW',
+    guardType: 'admin',
+  },
+  {
     path: 'super-admin/dashboard',
     element: <SuperAdminDashboard />,
     layout: 'dashboard',
@@ -777,6 +806,11 @@ export const ROUTE_REGISTRY: RouteConfig[] = [
   {
     path: 'students',
     element: <StudentList />,
+    layout: 'dashboard',
+  },
+  {
+    path: 'students/:id',
+    element: <StudentDetailsPage />,
     layout: 'dashboard',
   },
   {

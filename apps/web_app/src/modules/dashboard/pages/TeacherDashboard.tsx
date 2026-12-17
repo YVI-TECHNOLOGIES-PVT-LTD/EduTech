@@ -39,6 +39,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { TeacherUnitProgressSection } from '../components/TeacherUnitProgressSection';
 
 interface TodayScheduleEntry {
   entry_id: string;
@@ -445,7 +446,10 @@ export const TeacherDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* 4. Strategic Teaching Actions */}
+      {/* 4. Unit & Syllabus Progress */}
+      <TeacherUnitProgressSection staffId={staffId} />
+
+      {/* 5. Strategic Teaching Actions */}
       <DashboardSection
         title="Teaching & Classroom Toolkit"
         description="Quick access to AI lesson authoring, timetable matrices, and student activity logs."

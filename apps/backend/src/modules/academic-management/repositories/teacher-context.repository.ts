@@ -543,4 +543,264 @@ export class TeacherContextRepository {
         totalTeachingPeriods > 0 ? Number((totalTeachingPeriods / 5).toFixed(1)) : 0,
     };
   }
+
+  /**
+   * Fetches active, effective section-subject assignments and their published curriculum units
+   * + teacher's authored lesson plans within the organization.
+   */
+  static async getTeacherUnitProgressData(orgId: string, staffId: string, academicYearId?: string) {
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+
+    const assignments = await prisma.section_subject_faculty_assignments.findMany({
+      where: {
+        staff_id: staffId,
+        is_active: true,
+        effective_from: { lte: today },
+        OR: [{ effective_to: null }, { effective_to: { gte: today } }],
+        sections: {
+          is_active: true,
+          academic_year_grades: {
+            academic_years: { org_id: orgId },
+            ...(academicYearId ? { academic_year_id: academicYearId } : {}),
+          },
+        },
+      },
+      include: {
+        sections: {
+          include: {
+            academic_year_grades: {
+              include: {
+                grades: true,
+                academic_years: true,
+              },
+            },
+          },
+        },
+        academic_year_grade_subjects: {
+          include: {
+            subjects: true,
+          },
+        },
+      },
+    });
+
+    const aygsIds = Array.from(new Set(assignments.map((a) => a.academic_year_grade_subject_id)));
+    if (aygsIds.length === 0) {
+      return { assignments: [], plans: [], progressRows: [] };
+    }
+
+    const plans = await prisma.curriculum_plans.findMany({
+      where: {
+        org_id: orgId,
+        academic_year_grade_subject_id: { in: aygsIds },
+        status: 'published',
+      },
+      include: {
+        curriculum_plan_units: {
+          include: {
+            _count: {
+              select: { curriculum_learning_outcomes: true },
+            },
+            lesson_plans: {
+              where: {
+                teacher_staff_id: staffId,
+                is_active: true,
+              },
+              select: {
+                lesson_plan_id: true,
+                lesson_title: true,
+                planned_date: true,
+                sequence_number: true,
+              },
+              orderBy: { sequence_number: 'asc' },
+            },
+          },
+          orderBy: { sequence_number: 'asc' },
+        },
+      },
+      orderBy: [{ version_number: 'desc' }],
+    });
+
+    const sectionIds = Array.from(new Set(assignments.map((a) => a.section_id)));
+    const unitIds = Array.from(
+      new Set(
+        plans.flatMap((p) => (p.curriculum_plan_units || []).map((u) => u.curriculum_unit_id)),
+      ),
+    );
+
+    const progressRows =
+      sectionIds.length > 0 && unitIds.length > 0
+        ? await prisma.curriculum_unit_progress.findMany({
+            where: {
+              section_id: { in: sectionIds },
+              curriculum_unit_id: { in: unitIds },
+            },
+          })
+        : [];
+
+    return { assignments, plans, progressRows };
+  }
+
+  /**
+   * Verifies that the teacher holds an active, effective assignment for the given section
+   * and subject offering, and that the target curriculum unit belongs to a published plan.
+   */
+  static async findAuthorizedUnitAssignment(
+    orgId: string,
+    staffId: string,
+    sectionId: string,
+    academicYearGradeSubjectId: string,
+    curriculumUnitId: string,
+  ) {
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+
+    const assignment = await prisma.section_subject_faculty_assignments.findFirst({
+      where: {
+        staff_id: staffId,
+        section_id: sectionId,
+        academic_year_grade_subject_id: academicYearGradeSubjectId,
+        is_active: true,
+        effective_from: { lte: today },
+        OR: [{ effective_to: null }, { effective_to: { gte: today } }],
+        sections: {
+          is_active: true,
+          academic_year_grades: {
+            academic_years: { org_id: orgId },
+          },
+        },
+      },
+    });
+
+    if (!assignment) {
+      return null;
+    }
+
+    const unit = await prisma.curriculum_plan_units.findFirst({
+      where: {
+        curriculum_unit_id: curriculumUnitId,
+        curriculum_plans: {
+          org_id: orgId,
+          academic_year_grade_subject_id: academicYearGradeSubjectId,
+          status: 'published',
+        },
+      },
+      select: {
+        curriculum_unit_id: true,
+        curriculum_plan_id: true,
+        unit_title: true,
+        sequence_number: true,
+      },
+    });
+
+    if (!unit) {
+      return { assignment, unit: null };
+    }
+
+    return { assignment, unit };
+  }
+
+  /**
+   * Persists section-scoped unit progress and writes an immutable audit history record.
+   */
+  static async upsertTeacherUnitProgress(params: {
+    curriculumUnitId: string;
+    sectionId: string;
+    status:
+      | 'NOT_STARTED'
+      | 'ONGOING'
+      | 'PARTIALLY_COMPLETED'
+      | 'COMPLETED'
+      | 'ON_HOLD'
+      | 'NOT_APPLICABLE';
+    remarks: string | null;
+    userId: string;
+    facultyAssignmentId: string;
+  }) {
+    return prisma.$transaction(async (tx) => {
+      const existing = await tx.curriculum_unit_progress.findUnique({
+        where: {
+          curriculum_unit_id_section_id: {
+            curriculum_unit_id: params.curriculumUnitId,
+            section_id: params.sectionId,
+          },
+        },
+      });
+
+      const now = new Date();
+      const isStartedStatus =
+        params.status === 'ONGOING' ||
+        params.status === 'PARTIALLY_COMPLETED' ||
+        params.status === 'COMPLETED';
+      const startedAt = existing?.started_at ?? (isStartedStatus ? now : null);
+      const completedAt = params.status === 'COMPLETED' ? (existing?.completed_at ?? now) : null;
+
+      const progress = await tx.curriculum_unit_progress.upsert({
+        where: {
+          curriculum_unit_id_section_id: {
+            curriculum_unit_id: params.curriculumUnitId,
+            section_id: params.sectionId,
+          },
+        },
+        create: {
+          curriculum_unit_id: params.curriculumUnitId,
+          section_id: params.sectionId,
+          status: params.status,
+          started_at: startedAt,
+          completed_at: completedAt,
+          teacher_remarks: params.remarks,
+          created_by: params.userId,
+          updated_by: params.userId,
+          updated_at: now,
+        },
+        update: {
+          status: params.status,
+          started_at: startedAt,
+          completed_at: completedAt,
+          teacher_remarks: params.remarks,
+          updated_by: params.userId,
+          updated_at: now,
+        },
+      });
+
+      const history = await tx.curriculum_unit_progress_history.create({
+        data: {
+          unit_progress_id: progress.unit_progress_id,
+          previous_status: existing?.status ?? null,
+          new_status: params.status,
+          remarks: params.remarks,
+          changed_by: params.userId,
+          faculty_assignment_id: params.facultyAssignmentId,
+          changed_at: now,
+        },
+      });
+
+      return { progress, history };
+    });
+  }
+
+  /**
+   * Fetches audit history for a specific unit and section.
+   */
+  static async getTeacherUnitProgressHistory(curriculumUnitId: string, sectionId: string) {
+    return prisma.curriculum_unit_progress_history.findMany({
+      where: {
+        curriculum_unit_progress: {
+          curriculum_unit_id: curriculumUnitId,
+          section_id: sectionId,
+        },
+      },
+      orderBy: { changed_at: 'desc' },
+      take: 50,
+      include: {
+        users: {
+          select: {
+            user_id: true,
+            email: true,
+          },
+        },
+      },
+    });
+  }
 }
