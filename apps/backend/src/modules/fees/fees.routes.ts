@@ -6,6 +6,7 @@ import { FinanceEngine } from './services/FinanceEngine';
 import { ReportingService } from './services/ReportingService';
 import { SettingsService } from './services/SettingsService';
 import { LedgerPostingService } from './services/LedgerPostingService';
+import { AdmissionScholarshipSyncService } from './services/AdmissionScholarshipSyncService';
 import { FinanceController } from './controllers/FinanceController';
 import { ParentFinanceService } from './services/ParentFinanceService';
 import { communicationRouter } from '../communication/communication.routes';
@@ -1576,7 +1577,12 @@ feesRouter.get(
       }
 
       const { studentId } = req.params;
-      const assessments = await StudentLedgerService.getStudentAssessments(tenantOrgId, studentId);
+      const { academicYearId } = req.query;
+      const assessments = await StudentLedgerService.getStudentAssessments(
+        tenantOrgId,
+        studentId,
+        academicYearId as string | undefined,
+      );
 
       res.json({
         success: true,
@@ -2059,6 +2065,17 @@ feesRouter.post(
         req.body,
         userEmail,
       );
+
+      if (result && result.success === false) {
+        return res.status(409).json({
+          success: false,
+          error: result.error || 'PAYMENT_VERIFICATION_REJECTED',
+          message:
+            result.message ||
+            'Payment was captured by gateway, but could not be allocated to fee dues.',
+          data: result,
+        });
+      }
 
       res.status(200).json({
         success: true,
@@ -4775,6 +4792,69 @@ feesRouter.post(
         success: false,
         error: error.code || 'APPLY_CONCESSION_ERROR',
         message: error.message || 'Failed to apply concession to student dues',
+      });
+    }
+  },
+);
+
+// POST /scholarships/reconcile/student/:studentId: Reconcile approved admission scholarship into Finance ledger
+feesRouter.post(
+  '/scholarships/reconcile/student/:studentId',
+  checkPermission(PERMISSIONS.FEES_WAIVER_APPROVE),
+  async (req, res) => {
+    try {
+      const tenantOrgId =
+        (req as any).tenantOrgId || req.context?.user?.org_id || req.context?.user?.school_id;
+      if (!tenantOrgId) {
+        return res.status(400).json({
+          success: false,
+          error: 'TENANT_NOT_FOUND',
+          message: 'Tenant organization could not be resolved from authenticated session.',
+        });
+      }
+      const userId = req.context?.user?.id || (req.context?.user as any)?.user_id || null;
+      const result = await AdmissionScholarshipSyncService.syncForStudent(
+        tenantOrgId,
+        req.params.studentId,
+        userId,
+      );
+      return res.json({ success: true, data: result });
+    } catch (error: any) {
+      return res.status(error.statusCode || 400).json({
+        success: false,
+        error: error.code || 'SCHOLARSHIP_RECONCILE_ERROR',
+        message: error.message || 'Failed to reconcile admission scholarship',
+      });
+    }
+  },
+);
+
+// POST /scholarships/reconcile: Batch-reconcile approved admission scholarships for existing students
+feesRouter.post(
+  '/scholarships/reconcile',
+  checkPermission(PERMISSIONS.FEES_WAIVER_APPROVE),
+  async (req, res) => {
+    try {
+      const tenantOrgId =
+        (req as any).tenantOrgId || req.context?.user?.org_id || req.context?.user?.school_id;
+      if (!tenantOrgId) {
+        return res.status(400).json({
+          success: false,
+          error: 'TENANT_NOT_FOUND',
+          message: 'Tenant organization could not be resolved from authenticated session.',
+        });
+      }
+      const userId = req.context?.user?.id || (req.context?.user as any)?.user_id || null;
+      const result = await AdmissionScholarshipSyncService.reconcileOrganization(
+        tenantOrgId,
+        userId,
+      );
+      return res.json({ success: true, data: result });
+    } catch (error: any) {
+      return res.status(error.statusCode || 400).json({
+        success: false,
+        error: error.code || 'SCHOLARSHIP_RECONCILE_ERROR',
+        message: error.message || 'Failed to reconcile admission scholarships',
       });
     }
   },

@@ -26,6 +26,13 @@ export const recordDecisionSchema = z.object({
       const num = typeof val === 'string' ? parseFloat(val) : val;
       return isNaN(num) ? undefined : num;
     }),
+  fee_structure_id: z.string().uuid().optional().nullable().or(z.literal('')),
+  installment_plan_id: z.string().uuid().optional().nullable().or(z.literal('')),
+  section_id: z.string().uuid().optional().nullable().or(z.literal('')),
+  scholarship_status: z.enum(['recommended', 'approved', 'rejected']).optional(),
+  concession_mode: z.enum(['percentage', 'fixed_amount']).optional(),
+  concession_value: z.number().min(0).optional(),
+  concession_status: z.enum(['recommended', 'approved', 'rejected']).optional(),
 });
 
 export type RecordDecisionDto = z.infer<typeof recordDecisionSchema>;

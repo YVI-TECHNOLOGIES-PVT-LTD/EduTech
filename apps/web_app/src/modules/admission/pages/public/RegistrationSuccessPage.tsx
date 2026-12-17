@@ -8,7 +8,7 @@ export const RegistrationSuccessPage: React.FC = () => {
   return (
     <AuthLayout
       badgeText="Registration Completed"
-      title="Welcome to EduTrack"
+      title="Welcome to EduLyf"
       subtitle="Your admission portal account is verified and ready."
     >
       <div className="text-center space-y-6">
@@ -23,8 +23,8 @@ export const RegistrationSuccessPage: React.FC = () => {
             Account Ready for Use
           </h2>
           <p className="text-xs sm:text-sm text-muted-foreground max-w-sm mx-auto leading-relaxed">
-            You can now sign in to your EduTrack Admission Portal to start new admission
-            applications, upload student documents, and track admission approvals.
+            You can now sign in to your EduLyf Admission Portal to start new admission applications,
+            upload student documents, and track admission approvals.
           </p>
         </div>
 

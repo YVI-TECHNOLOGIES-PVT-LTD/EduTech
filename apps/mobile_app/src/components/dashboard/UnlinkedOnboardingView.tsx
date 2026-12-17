@@ -1,9 +1,10 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { ROUTES } from '../../constants/routes';
 import { DESIGN_TOKENS } from '../../theme/tokens/designTokens';
+import { BRAND_ASSETS } from '../../constants/brand';
 
 export const UnlinkedOnboardingView: React.FC = () => {
   const router = useRouter();
@@ -11,9 +12,14 @@ export const UnlinkedOnboardingView: React.FC = () => {
   return (
     <View style={styles.card}>
       <View style={styles.iconCircle}>
-        <Ionicons name="school" size={28} color={DESIGN_TOKENS.colors.royalIndigo} />
+        <Image
+          source={BRAND_ASSETS.symbolColor}
+          style={{ width: 32, height: 32 }}
+          resizeMode="contain"
+          accessibilityLabel="EduLyf"
+        />
       </View>
-      <Text style={styles.title}>Welcome to EduLyfe ERP</Text>
+      <Text style={styles.title}>Welcome to EduLyf ERP</Text>
       <Text style={styles.description}>
         To get started, apply for your child's school admission or connect your existing enrolled
         student profile to track grades, timetable, attendance and fees.

@@ -64,7 +64,7 @@ export const AdmissionFeeReceiptDialog: React.FC<AdmissionFeeReceiptDialogProps>
   const gradeName = receipt?.grade_name || application.grade_name || lead?.grade_name || '—';
   const academicYearName =
     receipt?.academic_year_name || application.academic_year?.academic_year_name || '—';
-  const orgName = receipt?.org_name || 'EduTrack International Academy';
+  const orgName = receipt?.org_name || 'EduLyf International Academy';
   const receiptNumber = receipt?.receipt_number || `REC-${applicationId.slice(0, 8).toUpperCase()}`;
 
   const handlePrint = () => {
@@ -305,7 +305,7 @@ export const AdmissionFeeReceiptDialog: React.FC<AdmissionFeeReceiptDialogProps>
               {/* Signatures & Footer Note */}
               <div className="pt-6 border-t border-slate-200 flex items-end justify-between text-[10px] text-slate-400">
                 <div>
-                  <p>Computer-generated receipt issued by EduTrack ERP.</p>
+                  <p>Computer-generated receipt issued by EduLyf ERP.</p>
                   <p>No physical signature required for standard verification.</p>
                 </div>
                 <div className="text-right">

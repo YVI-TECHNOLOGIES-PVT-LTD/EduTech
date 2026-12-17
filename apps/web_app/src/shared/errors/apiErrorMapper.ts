@@ -44,6 +44,11 @@ export const mapApiError = (error: any): StandardApiError => {
         data?.message || 'Business rule violation. Operation cannot be completed.';
       baseError.error = 'Unprocessable Entity';
       break;
+    case 'TIMEOUT_ERROR':
+      baseError.message =
+        'Request timed out while waiting for the server. Please refresh and check the status before retrying.';
+      baseError.error = 'Request Timeout';
+      break;
     case 500:
     default:
       baseError.message =

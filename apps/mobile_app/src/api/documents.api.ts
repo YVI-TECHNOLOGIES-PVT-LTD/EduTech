@@ -6,6 +6,7 @@ import { AdmissionDocument } from '../types/admission.types';
 export interface UploadDocumentParams {
   applicationId: string;
   documentTypeId: string;
+  idempotencyKey?: string;
   file: {
     uri: string;
     name: string;
@@ -70,6 +71,10 @@ export const documentsApi = {
     const res = await apiClient.upload<any>(
       ENDPOINTS.DOCUMENTS.UPLOAD(params.applicationId),
       formData,
+      {
+        headers: params.idempotencyKey ? { 'Idempotency-Key': params.idempotencyKey } : undefined,
+        timeout: 60000,
+      },
     );
     return res?.document || res?.data || res;
   },

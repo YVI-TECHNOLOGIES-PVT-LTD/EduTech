@@ -13,7 +13,7 @@ const leadershipTeam = [
   {
     name: 'Dr. Margaret Thompson',
     role: 'Principal',
-    bio: 'With over 30 years in education, Dr. Thompson has led EduLyfe to new heights of academic excellence. Her vision for holistic education has transformed our approach to student development.',
+    bio: 'With over 30 years in education, Dr. Thompson has led EduLyf to new heights of academic excellence. Her vision for holistic education has transformed our approach to student development.',
     education: 'Ph.D. in Educational Leadership, Harvard University',
     quote: 'Every child has unlimited potential. Our job is to help them discover and nurture it.',
   },
@@ -46,7 +46,7 @@ export default function Leadership() {
     <div className="overflow-hidden">
       {/* Cinematic Hero Section */}
       <CinematicPageHero
-        eyebrow="EDULYFE LEADERSHIP"
+        eyebrow="EDULYF LEADERSHIP"
         title="Leadership That Keeps Learning at the Centre"
         accentText="Learning at the Centre"
         description="Meet the dedicated leaders who guide our institution with vision, expertise, and an unwavering commitment to student success."
@@ -83,8 +83,8 @@ export default function Leadership() {
                     <div className="space-y-3 text-sm text-muted-foreground leading-relaxed">
                       <p>Dear Parents, Students, and Community Members,</p>
                       <p>
-                        Welcome to EduLyfe, where we believe that every child carries within them
-                        the seeds of greatness. Our mission is to provide the nurturing environment,
+                        Welcome to EduLyf, where we believe that every child carries within them the
+                        seeds of greatness. Our mission is to provide the nurturing environment,
                         rigorous academics, and supportive community that allows these seeds to
                         flourish.
                       </p>
@@ -96,7 +96,7 @@ export default function Leadership() {
                       </p>
                       <p>
                         I invite you to explore our campus, meet our exceptional faculty, and
-                        discover why EduLyfe has been a trusted name in education for over seven
+                        discover why EduLyf has been a trusted name in education for over seven
                         decades.
                       </p>
                       <p className="font-bold text-foreground pt-2">

@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../../store/auth.store';
-import { apiClient } from '../../../lib/api-client';
+import { apiClient, API_TIMEOUTS } from '../../../lib/api-client';
 import { ParentWizardSidebar } from '../components/parent/ParentWizardSidebar';
 import { ParentInstructionsStep } from './parent/ParentInstructionsStep';
 import { ParentStudentDetailsStep } from './parent/ParentStudentDetailsStep';
@@ -17,6 +17,8 @@ import { Badge } from '@/components/ui/badge';
 import { isValidPhoneNumber, isValidEmail } from '@edutrack/validation';
 
 const DRAFT_KEY_PREFIX = 'edutrack_parent_app_draft_';
+const MAX_UPLOAD_CONCURRENCY = 3;
+const MAX_DOC_SIZE_BYTES = 10 * 1024 * 1024;
 
 const isUuid = (str?: string) =>
   !!str && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
@@ -38,6 +40,19 @@ export function ApplicationWizardPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isReadOnly, setIsReadOnly] = useState(false);
+  const inFlightSubmitRef = useRef(false);
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+  const submissionKeyRef = useRef<string>(
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `sub-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+  );
 
   useEffect(() => {
     const s = searchParams.get('step');
@@ -84,7 +99,7 @@ export function ApplicationWizardPage() {
 
   // Uploaded Documents state
   const [uploadedDocs, setUploadedDocs] = useState<
-    Record<string, { file_name: string; file_size: string }>
+    Record<string, { file_name: string; file_size: string; server_uploaded?: boolean }>
   >({});
   const [selectedFiles, setSelectedFiles] = useState<Record<string, File>>({});
 
@@ -279,7 +294,7 @@ export function ApplicationWizardPage() {
     setSelectedFiles((prev) => ({ ...prev, [docType]: file }));
     setUploadedDocs((prev) => ({
       ...prev,
-      [docType]: { file_name: file.name, file_size: `${sizeMb} MB` },
+      [docType]: { file_name: file.name, file_size: `${sizeMb} MB`, server_uploaded: false },
     }));
   };
 
@@ -415,14 +430,30 @@ export function ApplicationWizardPage() {
 
       const missingFileDocs: string[] = [];
       for (const mDoc of mandatoryDocTypes) {
+        const slugKey = mDoc.document_name.toLowerCase().replace(/[^a-z0-9]/g, '_');
         const hasFile =
           selectedFiles[mDoc.document_type_id] ||
           selectedFiles[mDoc.document_name] ||
-          selectedFiles[mDoc.document_name.toLowerCase().replace(/[^a-z0-9]/g, '_')];
+          selectedFiles[slugKey] ||
+          uploadedDocs[mDoc.document_type_id]?.server_uploaded ||
+          uploadedDocs[mDoc.document_name]?.server_uploaded ||
+          uploadedDocs[slugKey]?.server_uploaded;
 
         if (!hasFile) {
           missingFileDocs.push(mDoc.document_name);
         }
+      }
+
+      const missingDraftBinaries = Object.entries(uploadedDocs)
+        .filter(([docKey, meta]) => !selectedFiles[docKey] && !meta?.server_uploaded)
+        .map(([, meta]) => meta?.file_name || 'Document');
+
+      if (missingDraftBinaries.length > 0) {
+        return {
+          isValid: false,
+          errorStep: 5,
+          errorMessage: `Please re-select the document file(s) in Step 5 before submitting: ${missingDraftBinaries.join(', ')}.`,
+        };
       }
 
       if (missingFileDocs.length > 0) {
@@ -434,6 +465,12 @@ export function ApplicationWizardPage() {
       }
     } catch (e) {
       console.warn('Could not fetch mandatory document types for pre-validation', e);
+      return {
+        isValid: false,
+        errorStep: 5,
+        errorMessage:
+          'Unable to verify mandatory document requirements. Please review Step 5 and try again.',
+      };
     }
 
     // Step 7: Final Declarations
@@ -449,8 +486,9 @@ export function ApplicationWizardPage() {
   };
 
   const handleSubmitApplication = async () => {
-    if (isSubmitting) return;
+    if (inFlightSubmitRef.current || isSubmitting) return;
 
+    inFlightSubmitRef.current = true;
     setIsSubmitting(true);
     setSubmitError(null);
     setSubmissionProgress('Validating complete application across all steps...');
@@ -463,6 +501,7 @@ export function ApplicationWizardPage() {
         setCurrentStep(validationResult.errorStep);
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
+      inFlightSubmitRef.current = false;
       setIsSubmitting(false);
       setSubmissionProgress(null);
       return;
@@ -509,7 +548,10 @@ export function ApplicationWizardPage() {
           status: 'documents_pending',
         };
 
-        const res = await apiClient.post('/v1/applications', payload);
+        const res = await apiClient.post('/v1/applications', payload, {
+          headers: { 'Idempotency-Key': `app-create-${submissionKeyRef.current}` },
+          timeout: API_TIMEOUTS.MUTATION,
+        });
         appData = res.data;
         targetAppId =
           appData.application_id ||
@@ -524,59 +566,127 @@ export function ApplicationWizardPage() {
         setCreatedAppId(targetAppId);
       }
 
-      // 3. Binary Document Uploads
+      // 3. Concurrent Binary Document Uploads (bounded concurrency of MAX_UPLOAD_CONCURRENCY)
       const fileEntries = Object.entries(selectedFiles);
       const failedDocs: string[] = [];
+      const uploadedDocMap: Record<
+        string,
+        { file_name: string; file_size: string; server_uploaded: boolean }
+      > = {};
       const totalDocs = fileEntries.length;
 
-      for (let i = 0; i < totalDocs; i++) {
-        const [docTypeId, fileObj] = fileEntries[i];
-        setSubmissionProgress(`Uploading documents (${i + 1} of ${totalDocs})...`);
+      for (const [docTypeId, fileObj] of fileEntries) {
+        if (fileObj.size > MAX_DOC_SIZE_BYTES) {
+          throw new Error(
+            `File "${fileObj.name}" (${(fileObj.size / (1024 * 1024)).toFixed(1)} MB) exceeds the 10 MB maximum allowed size.`,
+          );
+        }
+      }
 
-        try {
-          const formDataBody = new FormData();
-          formDataBody.append('file', fileObj);
-          if (isUuid(docTypeId)) {
-            formDataBody.append('document_type_id', docTypeId);
+      const pendingEntries = fileEntries.filter(
+        ([docTypeId, fileObj]) =>
+          !(
+            uploadedDocs[docTypeId]?.server_uploaded &&
+            uploadedDocs[docTypeId]?.file_name === fileObj.name
+          ),
+      );
+
+      if (pendingEntries.length > 0) {
+        let nextIndex = 0;
+        let completedCount = 0;
+        const pendingTotal = pendingEntries.length;
+        const concurrency = Math.min(MAX_UPLOAD_CONCURRENCY, pendingTotal);
+        if (isMountedRef.current) {
+          setSubmissionProgress(`Uploading documents (0 of ${pendingTotal})...`);
+        }
+
+        const uploadWorker = async () => {
+          while (nextIndex < pendingTotal) {
+            const currentIdx = nextIndex++;
+            const [docTypeId, fileObj] = pendingEntries[currentIdx];
+
+            try {
+              const formDataBody = new FormData();
+              formDataBody.append('file', fileObj);
+              if (isUuid(docTypeId)) {
+                formDataBody.append('document_type_id', docTypeId);
+              }
+              formDataBody.append('document_code', docTypeId);
+              formDataBody.append('document_type', docTypeId);
+
+              await apiClient.post(`/v1/applications/${targetAppId}/documents`, formDataBody, {
+                headers: {
+                  'Idempotency-Key': `app-doc-${submissionKeyRef.current}-${docTypeId}`,
+                },
+                timeout: API_TIMEOUTS.UPLOAD,
+              });
+              uploadedDocMap[docTypeId] = {
+                file_name: fileObj.name,
+                file_size: `${(fileObj.size / 1024).toFixed(1)} KB`,
+                server_uploaded: true,
+              };
+            } catch (uploadErr: any) {
+              console.error(`Document upload failed for ${docTypeId}:`, uploadErr);
+              failedDocs.push(fileObj.name || docTypeId);
+            } finally {
+              completedCount += 1;
+              if (isMountedRef.current) {
+                setSubmissionProgress(
+                  `Uploading documents (${completedCount} of ${pendingTotal})...`,
+                );
+              }
+            }
           }
-          formDataBody.append('document_code', docTypeId);
-          formDataBody.append('document_type', docTypeId);
+        };
 
-          await apiClient.post(`/v1/applications/${targetAppId}/documents`, formDataBody);
-        } catch (uploadErr: any) {
-          console.error(`Document upload failed for ${docTypeId}:`, uploadErr);
-          failedDocs.push(docTypeId);
+        await Promise.all(Array.from({ length: concurrency }, () => uploadWorker()));
+
+        const succeededIds = Object.keys(uploadedDocMap);
+        if (succeededIds.length > 0 && isMountedRef.current) {
+          setUploadedDocs((prev) => ({ ...prev, ...uploadedDocMap }));
+          setSelectedFiles((prev) => {
+            const next = { ...prev };
+            for (const id of succeededIds) {
+              delete next[id];
+            }
+            return next;
+          });
         }
       }
 
       // STRICT TRANSACTION INVARIANT: IF ANY DOCUMENT UPLOAD FAILED, REMAIN documents_pending
       if (failedDocs.length > 0) {
-        setSubmitError(
-          `Application draft created (${targetAppId.substring(0, 8)}...), but document upload failed for ${failedDocs.length} document(s). Application remains in documents_pending state. Please click "Submit Application" to retry document upload.`,
-        );
-        setIsSubmitting(false);
-        setSubmissionProgress(null);
+        if (isMountedRef.current) {
+          setSubmitError(
+            `Application draft created (${targetAppId.substring(0, 8)}...), but document upload failed for ${failedDocs.join(', ')}. Application remains in documents_pending state. Please click "Submit Application" to retry the remaining upload(s).`,
+          );
+        }
         return; // BLOCK SUCCESS NAVIGATION
       }
 
       // 4. Update Application Status to 'submitted' ONLY after ALL required document uploads succeed
       setSubmissionProgress('Finalizing application submission...');
-      const statusRes = await apiClient.patch(`/v1/applications/${targetAppId}/status`, {
-        status: 'submitted',
-      });
+      const statusRes = await apiClient.patch(
+        `/v1/applications/${targetAppId}/status`,
+        { status: 'submitted' },
+        {
+          headers: { 'Idempotency-Key': `app-submit-${submissionKeyRef.current}` },
+          timeout: API_TIMEOUTS.MUTATION,
+        },
+      );
       if (statusRes.data) {
         appData = statusRes.data;
       }
 
-      // 5. Settle fee payment if selected or completed
-      try {
-        await admissionApi.recordApplicationPayment(targetAppId, {
+      // 5. Settle optional fee payment record asynchronously post-submission commit
+      void admissionApi
+        .recordApplicationPayment(targetAppId, {
           payment_mode: formData.payment_mode || 'upi',
           payment_status: 'paid',
+        })
+        .catch((payErr) => {
+          console.warn('Post-creation payment settlement notice:', payErr);
         });
-      } catch (payErr) {
-        console.warn('Post-creation payment settlement notice:', payErr);
-      }
 
       // 6. Clear draft ONLY upon complete successful submission
       const draftKey = `${DRAFT_KEY_PREFIX}${userId}`;
@@ -603,14 +713,18 @@ export function ApplicationWizardPage() {
     } catch (err: any) {
       console.error('Application Submission Error:', err);
       const msg =
+        err.friendlyMessage ||
         err.response?.data?.error ||
         err.response?.data?.message ||
         err.message ||
         'Failed to submit application. Please try again.';
       setSubmitError(msg);
     } finally {
-      setIsSubmitting(false);
-      setSubmissionProgress(null);
+      inFlightSubmitRef.current = false;
+      if (isMountedRef.current) {
+        setIsSubmitting(false);
+        setSubmissionProgress(null);
+      }
     }
   };
 
@@ -728,6 +842,7 @@ export function ApplicationWizardPage() {
                 formData={formData}
                 setFormData={setFormData}
                 uploadedDocs={uploadedDocs}
+                selectedFiles={selectedFiles}
                 onJumpToStep={(stepId) => setCurrentStep(stepId)}
                 onSubmit={handleSubmitApplication}
                 onBack={handleBack}

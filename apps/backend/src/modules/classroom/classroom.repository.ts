@@ -971,9 +971,23 @@ export class ClassroomRepository {
       remarks: string | null;
     }>;
   }): Promise<number> {
-    return prisma.$transaction(async (tx) => {
-      let count = 0;
-      for (const rec of input.records) {
+    if (input.records.length === 0) return 0;
+
+    // Deduplicate by student_id (last wins) so PostgreSQL ON CONFLICT DO UPDATE never affects a row twice
+    const dedupedMap = new Map<string, (typeof input.records)[number]>();
+    for (const rec of input.records) {
+      dedupedMap.set(rec.student_id, rec);
+    }
+    const records = Array.from(dedupedMap.values());
+
+    const studentIds = records.map((r) => r.student_id);
+    const enrollmentIds = records.map((r) => r.enrollment_id);
+    const statuses = records.map((r) => r.attendance_status);
+    const modes = records.map((r) => r.participation_mode || null);
+    const remarksList = records.map((r) => r.remarks || null);
+
+    return prisma.$transaction(
+      async (tx) => {
         await tx.$executeRawUnsafe(
           `
           INSERT INTO classroom_session_attendance (
@@ -986,17 +1000,24 @@ export class ClassroomRepository {
             recorded_by,
             recorded_at,
             remarks
-          ) VALUES (
+          )
+          SELECT
             $1::uuid,
             $2::uuid,
+            u.student_id,
+            u.enrollment_id,
+            u.attendance_status,
+            u.participation_mode,
             $3::uuid,
-            $4::uuid,
-            $5::classroom_attendance_status,
-            $6::classroom_participation_mode,
-            $7::uuid,
             NOW(),
-            $8::text
-          )
+            u.remarks
+          FROM unnest(
+            $4::uuid[],
+            $5::uuid[],
+            $6::classroom_attendance_status[],
+            $7::classroom_participation_mode[],
+            $8::text[]
+          ) AS u(student_id, enrollment_id, attendance_status, participation_mode, remarks)
           ON CONFLICT (session_id, student_id) DO UPDATE SET
             enrollment_id = EXCLUDED.enrollment_id,
             attendance_status = EXCLUDED.attendance_status,
@@ -1007,17 +1028,17 @@ export class ClassroomRepository {
           `,
           input.orgId,
           input.sessionId,
-          rec.student_id,
-          rec.enrollment_id,
-          rec.attendance_status,
-          rec.participation_mode,
           input.actorUserId,
-          rec.remarks,
+          studentIds,
+          enrollmentIds,
+          statuses,
+          modes,
+          remarksList,
         );
-        count += 1;
-      }
-      return count;
-    });
+        return records.length;
+      },
+      { maxWait: 15000, timeout: 30000 },
+    );
   }
 
   static async recordIdempotentOnlineStudentJoin(input: {

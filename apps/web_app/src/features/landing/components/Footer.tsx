@@ -10,11 +10,11 @@ export const Footer: React.FC = () => {
           <div className="flex items-center space-x-3">
             <img
               src="/brand/edulyfe-symbol-reversed.png"
-              alt="EduLyfe ERP"
+              alt="EduLyf ERP"
               className="w-10 h-10 sm:w-11 sm:h-11 object-contain drop-shadow-md shrink-0"
             />
             <span className="font-extrabold text-base sm:text-lg text-white tracking-tight">
-              EDULYFE ERP
+              EDULYF ERP
             </span>
           </div>
           <p className="text-emerald-100/70 leading-relaxed">
@@ -71,6 +71,16 @@ export const Footer: React.FC = () => {
                 Admission Enquiry
               </Link>
             </li>
+            <li>
+              <Link to="/privacy-policy" className="hover:text-white transition-colors">
+                Privacy Policy
+              </Link>
+            </li>
+            <li>
+              <Link to="/account-deletion" className="hover:text-white transition-colors">
+                Account Deletion
+              </Link>
+            </li>
           </ul>
         </div>
 
@@ -81,11 +91,11 @@ export const Footer: React.FC = () => {
           <ul className="space-y-2.5">
             <li className="flex items-center space-x-2.5">
               <Phone className="w-3.5 h-3.5 text-[#E7B76A] shrink-0" />
-              <span>+1 (800) 555-0199</span>
+              <span>+91 9014986761</span>
             </li>
             <li className="flex items-center space-x-2.5">
               <Mail className="w-3.5 h-3.5 text-[#E7B76A] shrink-0" />
-              <span>admissions@edutrack.com</span>
+              <span>info@yvitech.com</span>
             </li>
             <li className="flex items-center space-x-2.5">
               <MapPin className="w-3.5 h-3.5 text-[#E7B76A] shrink-0" />
@@ -95,8 +105,16 @@ export const Footer: React.FC = () => {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12 pt-8 border-t border-white/10 text-center text-emerald-100/50">
-        <p>© 2026 EduTrack ERP. All rights reserved.</p>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12 pt-8 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-emerald-100/75">
+        <p>© 2026 EduLyfe ERP. All rights reserved.</p>
+        <div className="flex items-center gap-5">
+          <Link to="/privacy-policy" className="hover:text-white transition-colors">
+            Privacy Policy
+          </Link>
+          <Link to="/account-deletion" className="hover:text-white transition-colors">
+            Account Deletion
+          </Link>
+        </div>
       </div>
     </footer>
   );

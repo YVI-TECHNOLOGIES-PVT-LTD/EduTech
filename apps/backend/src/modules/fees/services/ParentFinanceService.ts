@@ -528,7 +528,7 @@ export class ParentFinanceService {
 
       children.push({
         student_id: student.student_id,
-        admission_no: student.admission_no,
+        admission_no: student.admission_no || '',
         first_name: student.first_name,
         last_name: student.last_name,
         full_name: fullName,
@@ -545,7 +545,7 @@ export class ParentFinanceService {
         student: {
           id: student.student_id,
           full_name: fullName,
-          student_code: student.admission_no,
+          student_code: student.admission_no || '',
           grade_name: gradeName,
           section_name: enrollment?.sections?.section_name || null,
           roll_number: enrollment?.roll_number || null,
@@ -634,12 +634,15 @@ export class ParentFinanceService {
     const safeParentUserId = toSafeUuid(parentUserId);
     const studentIdRaw = payload.studentId || (payload as any).student_id;
     const safeStudentId = toSafeUuid(studentIdRaw);
-    const rawDueIds: string[] =
+    const rawDueIdsInput: string[] =
       Array.isArray((payload as any).dueIds) && (payload as any).dueIds.length > 0
         ? (payload as any).dueIds
         : Array.isArray((payload as any).due_ids) && (payload as any).due_ids.length > 0
           ? (payload as any).due_ids
           : [];
+    const rawDueIds = Array.from(
+      new Set(rawDueIdsInput.map((id) => toSafeUuid(id)).filter((id): id is string => Boolean(id))),
+    );
 
     const dueIdRaw =
       payload.studentChargeDueId ||
@@ -833,6 +836,7 @@ export class ParentFinanceService {
       {
         studentId: safeStudentId,
         studentChargeDueId: targetDueId,
+        dueIds: rawDueIds.length > 0 ? rawDueIds : [targetDueId],
         amount: payableAmount,
         paymentMethod: payload.paymentMethod || (payload as any).payment_method || 'card',
         notes: payload.notes || `Online parent payment for ${student.first_name}`,
@@ -912,6 +916,9 @@ export class ParentFinanceService {
           payment_method: orderRecord.payment_transactions[0].payment_method,
           status: orderRecord.payment_transactions[0].status,
           amount: Number(orderRecord.amount),
+          failure_code: orderRecord.payment_transactions[0].failure_code,
+          failure_message: orderRecord.payment_transactions[0].failure_message,
+          gateway_response: orderRecord.payment_transactions[0].gateway_response,
           payment_orders: orderRecord,
         };
       }

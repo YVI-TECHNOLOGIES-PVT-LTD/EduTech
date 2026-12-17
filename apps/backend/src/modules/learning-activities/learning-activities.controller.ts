@@ -339,9 +339,14 @@ export class LearningActivitiesController {
 
   static async getParentChildOverview(req: Request, res: Response) {
     try {
-      const { orgId, userId } = extractLearningActivityAuthContext(req);
+      const { orgId, userId, email } = extractLearningActivityAuthContext(req);
       const childId = parseUuid(req.params.childId, 'childId');
-      const data = await LearningActivitiesService.getParentChildOverview(orgId, userId, childId);
+      const data = await LearningActivitiesService.getParentChildOverview(
+        orgId,
+        userId,
+        childId,
+        email,
+      );
       return res.json({ success: true, data });
     } catch (error) {
       return handleError(res, error);
@@ -350,7 +355,7 @@ export class LearningActivitiesController {
 
   static async listParentChildActivities(req: Request, res: Response) {
     try {
-      const { orgId, userId } = extractLearningActivityAuthContext(req);
+      const { orgId, userId, email } = extractLearningActivityAuthContext(req);
       const childId = parseUuid(req.params.childId, 'childId');
       const filters = listActivitiesQuerySchema.parse(req.query);
       const data = await LearningActivitiesService.listParentChildActivities(
@@ -358,6 +363,7 @@ export class LearningActivitiesController {
         userId,
         childId,
         filters,
+        email,
       );
       return res.json({ success: true, data });
     } catch (error) {
@@ -367,7 +373,7 @@ export class LearningActivitiesController {
 
   static async getParentChildActivityDetail(req: Request, res: Response) {
     try {
-      const { orgId, userId } = extractLearningActivityAuthContext(req);
+      const { orgId, userId, email } = extractLearningActivityAuthContext(req);
       const childId = parseUuid(req.params.childId, 'childId');
       const activityId = parseUuid(req.params.activityId, 'activityId');
       const data = await LearningActivitiesService.getParentChildActivityDetail(
@@ -375,6 +381,7 @@ export class LearningActivitiesController {
         userId,
         childId,
         activityId,
+        email,
       );
       return res.json({ success: true, data });
     } catch (error) {
@@ -382,9 +389,31 @@ export class LearningActivitiesController {
     }
   }
 
+  static async submitParentChildProject(req: Request, res: Response) {
+    try {
+      const { orgId, userId, email } = extractLearningActivityAuthContext(req);
+      const childId = parseUuid(req.params.childId, 'childId');
+      const activityId = parseUuid(req.params.activityId, 'activityId');
+      const parsed = createStudentSubmissionSchema.parse(req.body || {});
+      const files = Array.isArray(req.files) ? (req.files as Express.Multer.File[]) : [];
+      const data = await LearningActivitiesService.submitParentChildProjectAttempt(
+        orgId,
+        userId,
+        childId,
+        activityId,
+        parsed.text_content || null,
+        files,
+        email,
+      );
+      return res.status(201).json({ success: true, data });
+    } catch (error) {
+      return handleError(res, error);
+    }
+  }
+
   static async downloadParentChildFile(req: Request, res: Response) {
     try {
-      const { orgId, userId } = extractLearningActivityAuthContext(req);
+      const { orgId, userId, email } = extractLearningActivityAuthContext(req);
       const childId = parseUuid(req.params.childId, 'childId');
       const fileId = parseUuid(req.params.fileId, 'fileId');
       const data = await LearningActivitiesService.getSubmissionFileDownloadUrl({
@@ -393,6 +422,7 @@ export class LearningActivitiesController {
         userId,
         childId,
         fileId,
+        userEmail: email,
       });
       return res.json({ success: true, data });
     } catch (error) {

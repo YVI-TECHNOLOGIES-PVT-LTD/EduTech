@@ -13,12 +13,19 @@ const getBaseUrl = () => {
   return 'http://127.0.0.1:3000/api';
 };
 
+export const API_TIMEOUTS = {
+  READ: 45000,
+  MUTATION: 60000,
+  UPLOAD: 90000,
+  WORKFLOW: 90000,
+} as const;
+
 export const apiClient = axios.create({
   baseURL: getBaseUrl(),
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 30000,
+  timeout: API_TIMEOUTS.MUTATION,
 });
 
 // Configure Request & Response Interceptors

@@ -88,6 +88,8 @@ export class FinanceReportsRepository {
       JOIN payment_orders po ON pt.payment_order_id = po.payment_order_id
       JOIN students s ON po.student_id = s.student_id
       WHERE s.org_id = $1::uuid
+        AND COALESCE(pt.gateway_name, '') <> 'MOCK_PAYMENT_GATEWAY'
+        AND COALESCE((pt.gateway_response->>'is_mock')::boolean, false) = false
       ${dateCond}
     `;
 
@@ -109,6 +111,8 @@ export class FinanceReportsRepository {
       LEFT JOIN allocated_per_tx apt ON pt.payment_transaction_id = apt.payment_transaction_id
       WHERE s.org_id = $1::uuid
         AND pt.status = 'success'::payment_transaction_status
+        AND COALESCE(pt.gateway_name, '') <> 'MOCK_PAYMENT_GATEWAY'
+        AND COALESCE((pt.gateway_response->>'is_mock')::boolean, false) = false
         AND (pt.amount::numeric - COALESCE(apt.total_allocated, 0)) > 0
     `;
 
@@ -283,7 +287,7 @@ export class FinanceReportsRepository {
   ) {
     const db = this.getClient();
     const params: any[] = [tenantOrgId];
-    let whereClause = ` WHERE s.org_id = $1::uuid `;
+    let whereClause = ` WHERE s.org_id = $1::uuid AND COALESCE(pt.gateway_name, '') <> 'MOCK_PAYMENT_GATEWAY' AND COALESCE((pt.gateway_response->>'is_mock')::boolean, false) = false `;
 
     if (options?.startDate) {
       params.push(options.startDate);
@@ -578,7 +582,7 @@ export class FinanceReportsRepository {
     const db = this.getClient();
     const params: any[] = [tenantOrgId];
 
-    let whereClause = ` WHERE s.org_id = $1::uuid `;
+    let whereClause = ` WHERE s.org_id = $1::uuid AND COALESCE(pt.gateway_name, '') <> 'MOCK_PAYMENT_GATEWAY' AND COALESCE((pt.gateway_response->>'is_mock')::boolean, false) = false `;
     if (filter?.academicYearId) {
       params.push(filter.academicYearId);
       whereClause += ` AND sc.academic_year_id = $${params.length}::uuid `;

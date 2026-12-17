@@ -612,7 +612,10 @@ function DashboardPageInner() {
 
   const chartData = [
     { name: 'Inquiry', count: Number(getKPIValue('reception.kpi.walkins', 142)) },
-    { name: 'Application', count: Number(getKPIValue('admissions.kpi.total', stats?.totalApplications || 86)) },
+    {
+      name: 'Application',
+      count: Number(getKPIValue('admissions.kpi.total', stats?.totalApplications || 86)),
+    },
     { name: 'Doc Verified', count: Number(getKPIValue('admissions.kpi.verified', 72)) },
     { name: 'Exam', count: 65 },
     { name: 'Interview', count: 58 },
@@ -733,11 +736,6 @@ function DashboardPageInner() {
                 );
               })}
             </div>
-          </div>
-          <div className="pt-4 border-t border-gray-50 flex items-center justify-between text-xs font-bold text-primary">
-            <a href="/app/admissions/reports" className="flex items-center gap-1 hover:underline">
-              Executive Reports <ArrowRight className="w-3.5 h-3.5" />
-            </a>
           </div>
         </div>
       </div>

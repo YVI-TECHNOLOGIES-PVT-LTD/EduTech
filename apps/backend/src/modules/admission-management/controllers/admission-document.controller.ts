@@ -2,7 +2,10 @@ import { Request, Response } from 'express';
 import prisma from '../../../lib/prismaClient';
 import { AdmissionDocumentService } from '../services/admission.document.service';
 import { uploadDocumentSchema } from '../dto/request/upload-document.dto';
-import { verifyDocumentSchema } from '../dto/request/verify-document.dto';
+import {
+  verifyDocumentSchema,
+  bulkVerifyDocumentsSchema,
+} from '../dto/request/verify-document.dto';
 import {
   ApplicationError,
   ApplicationValidationError,
@@ -201,6 +204,37 @@ export class AdmissionDocumentController {
       const orgId = user?.org_id || user?.school_id;
       const result = await AdmissionDocumentService.verifyDocument(
         id,
+        userId,
+        parsed.data,
+        orgId,
+        user,
+      );
+      return res.json(result);
+    } catch (error: any) {
+      if (error instanceof ApplicationError) {
+        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      }
+      return res.status(500).json({ error: error.message || 'Internal server error' });
+    }
+  }
+
+  static async bulkVerify(req: Request, res: Response) {
+    try {
+      const parsed = bulkVerifyDocumentsSchema.safeParse({
+        ...(req.body || {}),
+        application_id: req.params.id || req.body?.application_id,
+      });
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: 'Validation failed',
+          details: parsed.error.format(),
+        });
+      }
+
+      const user = (req as any).context?.user || (req as any).user;
+      const userId = user?.id || (req as any).user?.user_id || (req as any).user?.id || null;
+      const orgId = user?.org_id || user?.school_id;
+      const result = await AdmissionDocumentService.bulkVerifyDocuments(
         userId,
         parsed.data,
         orgId,

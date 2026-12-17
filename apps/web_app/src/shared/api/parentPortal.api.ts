@@ -47,7 +47,23 @@ export interface ParentChildDto {
   full_name: string;
   dob: string | null;
   gender: string | null;
+  blood_group?: string | null;
+  nationality?: string | null;
   admission_date: string | null;
+  guardian?: {
+    parent_id: string;
+    first_name: string;
+    last_name: string | null;
+    phone: string;
+    email: string | null;
+    occupation: string | null;
+  } | null;
+  previous_school?: {
+    previous_school_name: string | null;
+    previous_school_board: string | null;
+    previous_grade: string | null;
+    previous_school_year: string | null;
+  } | null;
   status: string;
   relationship: string | null;
   is_primary_contact: boolean;
@@ -281,6 +297,22 @@ export interface ChildCalendarEntryDto {
 export interface ParentDashboardOverviewResponse {
   organization: ParentOrganizationMeta | null;
   current_academic_year: ParentAcademicYearMeta | null;
+  student_academic_context?: {
+    student_id: string;
+    org_id: string;
+    has_active_enrollment: boolean;
+    has_multiple_active_enrollments: boolean;
+    enrollment_id: string | null;
+    enrollment_status: string | null;
+    academic_year_id: string | null;
+    academic_year_name: string | null;
+    academic_year_status: string | null;
+    academic_year_grade_id: string | null;
+    grade_id: string | null;
+    grade_name: string | null;
+    section_id: string | null;
+    section_name: string | null;
+  } | null;
   children: ParentChildDto[];
   selected_child_id: string | null;
   summary: {
@@ -331,7 +363,11 @@ export const parentPortalApi = apiSlice.injectEndpoints({
         params: childId ? { childId } : undefined,
       }),
       transformResponse: (res: any) => unwrapData<ParentDashboardOverviewResponse>(res),
-      providesTags: ['ParentPortal', 'NotificationCount'],
+      providesTags: (_res, _err, childId) => [
+        'ParentPortal',
+        'NotificationCount',
+        { type: 'ParentPortal', id: `OVERVIEW-${childId || 'default'}` },
+      ],
     }),
 
     getParentChildren: builder.query<
@@ -489,6 +525,88 @@ export const parentPortalApi = apiSlice.injectEndpoints({
       transformResponse: (res: any) => unwrapData(res),
       providesTags: (_res, _err, { childId }) => [{ type: 'ParentPortal', id: `CAL-${childId}` }],
     }),
+
+    updateParentChildProfile: builder.mutation<any, { childId: string; data: Record<string, any> }>(
+      {
+        query: ({ childId, data }) => ({
+          url: `/v1/parent/children/${childId}/profile`,
+          method: 'PATCH',
+          body: data,
+        }),
+        transformResponse: (res: any) => unwrapData(res),
+        invalidatesTags: (_res, _err, { childId }) => [
+          { type: 'ParentPortal', id: `PROFILE-${childId}` },
+          'ParentPortal',
+        ],
+      },
+    ),
+
+    getParentChildDocuments: builder.query<
+      {
+        student_id: string;
+        application_id: string | null;
+        completion: {
+          total_required: number;
+          uploaded_required: number;
+          verified_required: number;
+          rejected_required: number;
+          pending_required: number;
+          outstanding_required: number;
+          total_optional: number;
+          uploaded_optional: number;
+        };
+        documents: Array<{
+          document_type_id: string;
+          document_name: string;
+          description: string | null;
+          is_mandatory: boolean;
+          document_id: string | null;
+          verify_status: string;
+          status_label: string;
+          verification_remarks: string | null;
+          original_file_name: string | null;
+          mime_type: string | null;
+          file_size: number | null;
+          uploaded_at: string | null;
+          verified_at: string | null;
+          verified_by_name: string | null;
+        }>;
+      },
+      string
+    >({
+      query: (childId) => `/v1/parent/children/${childId}/documents`,
+      transformResponse: (res: any) => unwrapData(res),
+      providesTags: (_res, _err, childId) => [{ type: 'ParentPortal', id: `DOCS-${childId}` }],
+    }),
+
+    uploadParentChildDocument: builder.mutation<
+      any,
+      { childId: string; documentTypeId: string; file: File }
+    >({
+      query: ({ childId, documentTypeId, file }) => {
+        const formData = new FormData();
+        formData.append('document_type_id', documentTypeId);
+        formData.append('file', file);
+        return {
+          url: `/v1/parent/children/${childId}/documents`,
+          method: 'POST',
+          body: formData,
+        };
+      },
+      transformResponse: (res: any) => unwrapData(res),
+      invalidatesTags: (_res, _err, { childId }) => [
+        { type: 'ParentPortal', id: `DOCS-${childId}` },
+      ],
+    }),
+
+    getParentChildDocumentSignedUrl: builder.query<
+      { signed_url: string; original_file_name: string | null; mime_type: string | null },
+      { childId: string; documentId: string }
+    >({
+      query: ({ childId, documentId }) =>
+        `/v1/parent/children/${childId}/documents/${documentId}/signed-url`,
+      transformResponse: (res: any) => unwrapData(res),
+    }),
   }),
 });
 
@@ -505,4 +623,8 @@ export const {
   useLazyGetChildResourcePreviewQuery,
   useLazyGetChildResourceDownloadQuery,
   useGetChildCalendarQuery,
+  useUpdateParentChildProfileMutation,
+  useGetParentChildDocumentsQuery,
+  useUploadParentChildDocumentMutation,
+  useLazyGetParentChildDocumentSignedUrlQuery,
 } = parentPortalApi;

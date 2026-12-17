@@ -342,6 +342,55 @@ export interface RecordAssessmentPayload {
   assessed_by?: string | null;
 }
 
+export interface ApplicationFeeStructureComponentDto {
+  fee_component_id: string;
+  component_name: string;
+  component_code: string;
+  amount: number;
+  is_mandatory: boolean;
+}
+
+export interface ApplicationFeeStructureDto {
+  fee_structure_id: string;
+  name: string;
+  description?: string | null;
+  status: string;
+  academic_year_id?: string | null;
+  grade_id?: string | null;
+  academic_year_grade_id?: string | null;
+  grade_name?: string | null;
+  academic_year_name?: string | null;
+  is_exact_match?: boolean;
+  components: ApplicationFeeStructureComponentDto[];
+}
+
+export interface ApplicationInstallmentPlanDto {
+  installment_plan_id: string;
+  academic_year_id?: string | null;
+  plan_name: string;
+  status: string;
+  terms: {
+    installment_term_id: string;
+    term_number: number;
+    term_name?: string | null;
+    percentage: number;
+    due_date: string;
+  }[];
+}
+
+export interface ApplicationFeeStructuresResponse {
+  application_id: string;
+  academic_year_id: string;
+  grade_id?: string;
+  academic_year_grade_id: string | null;
+  grade_name?: string | null;
+  academic_year_name?: string | null;
+  diagnostic_hint?: string | null;
+  fee_structures: ApplicationFeeStructureDto[];
+  all_published_fee_structures?: ApplicationFeeStructureDto[];
+  installment_plans: ApplicationInstallmentPlanDto[];
+}
+
 export type AdmissionDecisionStatus = 'approved' | 'waitlisted' | 'rejected' | 'withdrawn';
 
 export interface RecordDecisionPayload {
@@ -354,6 +403,9 @@ export interface RecordDecisionPayload {
   offer_expiry_date?: string | null;
   waitlist_position?: number | null;
   scholarship_percentage?: number | null;
+  scholarship_status?: 'approved' | 'recommended' | 'rejected';
+  fee_structure_id?: string;
+  installment_plan_id?: string;
 }
 
 // Backward compatibility alias
@@ -587,6 +639,29 @@ export const admissionApi = apiSlice.injectEndpoints({
           : [{ type: 'Application' as const }]),
       ],
     }),
+    bulkVerifyAdmissionDocuments: builder.mutation<
+      any,
+      {
+        document_ids: string[];
+        application_id?: string;
+        verify_status: 'verified' | 'rejected' | 'resubmission_requested';
+        verification_remarks?: string | null;
+        per_document_remarks?: Record<string, string>;
+      }
+    >({
+      query: (body) => ({
+        url: '/v1/applications/documents/bulk-verify',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: (_result, _error, { application_id }) => [
+        { type: 'Application', id: 'LIST' },
+        ...(application_id
+          ? [{ type: 'Application' as const, id: application_id }]
+          : [{ type: 'Application' as const }]),
+        { type: 'Student', id: 'LIST' },
+      ],
+    }),
     uploadAdmissionDocument: builder.mutation<any, { applicationId: string; formData: FormData }>({
       query: ({ applicationId, formData }) => ({
         url: ENDPOINTS.ADMISSIONS.DOCUMENTS(applicationId),
@@ -693,12 +768,15 @@ export const admissionApi = apiSlice.injectEndpoints({
       query: ({ applicationId, ...body }) => ({
         url: ENDPOINTS.ADMISSIONS.DECISION(applicationId),
         method: 'POST',
+        timeout: 60000,
         body,
       }),
       invalidatesTags: (_result, _error, { applicationId }) => [
         { type: 'Application', id: applicationId },
         { type: 'Application', id: 'LIST' },
         { type: 'Lead', id: 'LIST' },
+        'Student',
+        'ParentPortal',
       ],
     }),
     getDecision: builder.query<DecisionResponseDto | null, string>({
@@ -736,6 +814,13 @@ export const admissionApi = apiSlice.injectEndpoints({
       query: (applicationId: string) => ENDPOINTS.ADMISSIONS.RECEIPT(applicationId),
       providesTags: (_result, _error, id) => [{ type: 'FeePayment', id }],
     }),
+    getApplicationFeeStructures: builder.query<ApplicationFeeStructuresResponse, string>({
+      query: (applicationId: string) => `/v1/applications/${applicationId}/fee-structures`,
+      providesTags: (_result, _error, id) => [
+        { type: 'Application', id: `${id}-FEE-STRUCTURES` },
+        { type: 'Application', id },
+      ],
+    }),
   }),
 });
 
@@ -750,6 +835,7 @@ export const {
   useGetApplicationDocumentsQuery,
   useLazyGetDocumentSignedUrlQuery,
   useVerifyAdmissionDocumentMutation,
+  useBulkVerifyAdmissionDocumentsMutation,
   useUploadAdmissionDocumentMutation,
   useDeleteAdmissionDocumentMutation,
   useVerifyDocumentMutation,
@@ -770,4 +856,5 @@ export const {
   useRecordApplicationPaymentMutation,
   useGetApplicationReceiptQuery,
   useLazyGetApplicationReceiptQuery,
+  useGetApplicationFeeStructuresQuery,
 } = admissionApi;

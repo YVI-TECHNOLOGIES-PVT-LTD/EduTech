@@ -8,7 +8,11 @@ export class StudentSearchQuery {
   static async execute(params: SearchStudentDto) {
     const q = sanitizeStudentSearchQuery(params);
 
-    const whereClause: any = {};
+    const whereClause: any = {
+      NOT: {
+        admission_no: { startsWith: 'PROV-' },
+      },
+    };
 
     if (q.status) {
       whereClause.status = q.status;
@@ -33,6 +37,9 @@ export class StudentSearchQuery {
         { admission_no: { contains: text, mode: 'insensitive' } },
         { first_name: { contains: text, mode: 'insensitive' } },
         { last_name: { contains: text, mode: 'insensitive' } },
+        {
+          admissions_applications: { application_number: { contains: text, mode: 'insensitive' } },
+        },
       ];
     }
 
@@ -47,12 +54,31 @@ export class StudentSearchQuery {
       where: whereClause,
       include: {
         student_enrollments: {
-          include: { sections: true, academic_year_grades: true },
+          include: {
+            sections: true,
+            academic_year_grades: {
+              include: { grades: true },
+            },
+          },
         },
         student_parents: {
           include: {
             parents: {
               include: { users_parents_user_idTousers: true },
+            },
+          },
+        },
+        admissions_applications: {
+          select: {
+            application_number: true,
+            previous_school_address: true,
+            leads: {
+              select: {
+                contact_email: true,
+                contact_phone: true,
+                student_first_name: true,
+                student_last_name: true,
+              },
             },
           },
         },

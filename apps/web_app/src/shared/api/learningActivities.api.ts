@@ -563,7 +563,7 @@ export const learningActivitiesApi = apiSlice.injectEndpoints({
       transformResponse: unwrap<SubmissionDownloadUrlDto>,
     }),
 
-    // ─── PARENT READ-ONLY ENDPOINTS ─────────────────────────────────────────
+    // ─── PARENT MONITORING & SUBMISSION ENDPOINTS ───────────────────────────
     getParentChildLearningOverview: builder.query<ParentChildLearningOverviewDto, string>({
       query: (childId) => ENDPOINTS.LEARNING_ACTIVITIES.PARENT_CHILD_OVERVIEW(childId),
       transformResponse: unwrap<ParentChildLearningOverviewDto>,
@@ -598,6 +598,24 @@ export const learningActivitiesApi = apiSlice.injectEndpoints({
         attempts: LearningSubmissionDto[];
       }>,
       providesTags: (_res, _err, arg) => [
+        { type: 'LearningActivity', id: `${arg.childId}:${arg.activityId}` },
+        'LearningSubmission',
+      ],
+    }),
+    submitParentChildProject: builder.mutation<
+      LearningSubmissionDto,
+      { childId: string; activityId: string; formData: FormData }
+    >({
+      query: ({ childId, activityId, formData }) => ({
+        url: ENDPOINTS.LEARNING_ACTIVITIES.PARENT_CHILD_ACTIVITY_SUBMIT(childId, activityId),
+        method: 'POST',
+        body: formData,
+      }),
+      transformResponse: unwrap<LearningSubmissionDto>,
+      invalidatesTags: (_res, _err, arg) => [
+        'LearningActivity',
+        'LearningSubmission',
+        'LearningOverview',
         { type: 'LearningActivity', id: `${arg.childId}:${arg.activityId}` },
       ],
     }),
@@ -687,6 +705,7 @@ export const {
   useGetParentChildLearningOverviewQuery,
   useGetParentChildLearningActivitiesQuery,
   useGetParentChildLearningActivityDetailQuery,
+  useSubmitParentChildProjectMutation,
   useGetParentChildFileDownloadUrlMutation,
   useGetAdminLearningOverviewQuery,
   useGetAdminLearningFiltersQuery,

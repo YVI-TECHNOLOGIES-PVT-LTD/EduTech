@@ -11,11 +11,13 @@ import {
 } from '@/modules/parent/components/ParentStates';
 import {
   ActivityQueryParams,
+  LearningActivityDto,
   LearningActivityType,
   useGetParentChildFileDownloadUrlMutation,
   useGetParentChildLearningActivitiesQuery,
   useGetParentChildLearningActivityDetailQuery,
   useGetParentChildLearningOverviewQuery,
+  useSubmitParentChildProjectMutation,
 } from '@/shared/api/learningActivities.api';
 import {
   ActivityStatusBadge,
@@ -23,8 +25,21 @@ import {
   ActivityTypeBadge,
   SubmissionStatusBadge,
   formatDateTimeShort,
+  formatFileSize,
 } from '../components/LearningActivityBadges';
-import { BookOpen, CheckCircle2, Download, Lock, RefreshCw } from 'lucide-react';
+import { AudioRecorder } from '../components/AudioRecorder';
+import { CodingWorkspace } from '../components/CodingWorkspace';
+import { GamifiedQuizView } from '../components/GamifiedQuizView';
+import {
+  AlertCircle,
+  BookOpen,
+  CheckCircle2,
+  Download,
+  FileUp,
+  RefreshCw,
+  Send,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
 
 export const ParentLearningActivitiesPage: React.FC = () => {
@@ -41,11 +56,14 @@ export const ParentLearningActivitiesPage: React.FC = () => {
   const [viewFilter, setViewFilter] = useState<ActivityQueryParams['view']>('all');
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const [textContent, setTextContent] = useState('');
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
 
   const {
     data: overview,
     isLoading: overviewLoading,
     isFetching: overviewFetching,
+    isError: isOverviewError,
     refetch: refetchOverview,
   } = useGetParentChildLearningOverviewQuery(selectedChildId || '', {
     skip: !selectedChildId,
@@ -54,6 +72,7 @@ export const ParentLearningActivitiesPage: React.FC = () => {
   const {
     data: activitiesPage,
     isFetching: activitiesFetching,
+    isError: isActivitiesError,
     refetch: refetchActivities,
   } = useGetParentChildLearningActivitiesQuery(
     {
@@ -68,13 +87,64 @@ export const ParentLearningActivitiesPage: React.FC = () => {
     { skip: !selectedChildId },
   );
 
-  const { data: detailData, isFetching: detailLoading } =
-    useGetParentChildLearningActivityDetailQuery(
-      { childId: selectedChildId || '', activityId: selectedActivityId || '' },
-      { skip: !selectedChildId || !selectedActivityId },
-    );
+  const {
+    data: detailData,
+    isFetching: detailLoading,
+    refetch: refetchDetail,
+  } = useGetParentChildLearningActivityDetailQuery(
+    { childId: selectedChildId || '', activityId: selectedActivityId || '' },
+    { skip: !selectedChildId || !selectedActivityId },
+  );
 
+  const [submitParentChildProject, { isLoading: submitting }] =
+    useSubmitParentChildProjectMutation();
   const [getChildFileUrl] = useGetParentChildFileDownloadUrlMutation();
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(e.target.files || []);
+    const oversized = picked.find((f) => f.size > 10 * 1024 * 1024);
+    if (oversized) {
+      toast.error(`"${oversized.name}" exceeds the 10 MB maximum file size limit.`);
+      return;
+    }
+    const merged = [...selectedFiles, ...picked].slice(0, 5);
+    setSelectedFiles(merged);
+    e.target.value = '';
+  };
+
+  const handleSubmitForChild = async (e: React.FormEvent, activity: LearningActivityDto) => {
+    e.preventDefault();
+    if (!selectedChildId || submitting) return;
+    if (!textContent.trim() && selectedFiles.length === 0) {
+      toast.error('Please attach a document or enter submission notes before submitting.');
+      return;
+    }
+    const formData = new FormData();
+    if (textContent.trim()) {
+      formData.append('text_content', textContent.trim());
+    }
+    selectedFiles.forEach((f) => formData.append('files', f));
+
+    try {
+      await submitParentChildProject({
+        childId: selectedChildId,
+        activityId: activity.activity_id,
+        formData,
+      }).unwrap();
+      toast.success('Your document was uploaded and submitted successfully.');
+      setTextContent('');
+      setSelectedFiles([]);
+      refetchOverview();
+      refetchActivities();
+      refetchDetail();
+    } catch (err: any) {
+      toast.error(
+        err?.data?.message ||
+          err?.data?.error ||
+          'Your submission could not be completed. Please retry.',
+      );
+    }
+  };
 
   const handleDownloadChildFile = async (fileId: string) => {
     if (!selectedChildId) return;
@@ -94,10 +164,18 @@ export const ParentLearningActivitiesPage: React.FC = () => {
     );
   }
 
-  if (isListError) {
+  if (isListError || (selectedChildId && (isOverviewError || isActivitiesError))) {
     return (
       <PageContainer>
-        <ParentErrorState onRetry={refetchList} />
+        <ParentErrorState
+          onRetry={() => {
+            refetchList();
+            if (selectedChildId) {
+              refetchOverview();
+              refetchActivities();
+            }
+          }}
+        />
       </PageContainer>
     );
   }
@@ -114,13 +192,9 @@ export const ParentLearningActivitiesPage: React.FC = () => {
     <PageContainer>
       <PageHeader
         title="Learning Activities & Homework"
-        description="Monitor your child's assigned homework, project deadlines, submission progress, marks, and teacher feedback."
+        description="Monitor your child's assigned homework, upload project documents, track submission progress, marks, and teacher feedback."
         actions={
           <div className="flex items-center gap-2">
-            <Badge variant="outline" className="border-slate-300 text-slate-600">
-              <Lock className="mr-1 h-3 w-3" />
-              Read-Only Parent View
-            </Badge>
             <Button
               variant="outline"
               size="sm"
@@ -285,6 +359,22 @@ export const ParentLearningActivitiesPage: React.FC = () => {
 
               <div className="text-xs text-muted-foreground space-y-1">
                 <div>
+                  Delivery:{' '}
+                  <strong>
+                    {detailData.activity.activity_type === 'homework'
+                      ? 'Offline Homework'
+                      : detailData.activity.activity_subtype === 'coding_lab'
+                        ? 'Coding Lab'
+                        : detailData.activity.activity_subtype === 'video_submission'
+                          ? 'Video Presentation'
+                          : detailData.activity.activity_subtype === 'audio_submission'
+                            ? 'Audio Submission'
+                            : detailData.activity.activity_subtype === 'quiz'
+                              ? 'Gamified Quiz'
+                              : 'Document / File Upload'}
+                  </strong>
+                </div>
+                <div>
                   Due: <strong>{formatDateTimeShort(detailData.activity.due_at)}</strong>
                 </div>
                 {detailData.activity.grading_enabled &&
@@ -294,6 +384,150 @@ export const ParentLearningActivitiesPage: React.FC = () => {
                     </div>
                   )}
               </div>
+
+              {/* Submission Composer for Digital Projects / File Uploads */}
+              {detailData.activity.activity_type === 'project' &&
+                detailData.activity.can_submit &&
+                (detailData.activity.activity_subtype === 'coding_lab' &&
+                detailData.activity.coding_lab_config ? (
+                  <CodingWorkspace
+                    activityTitle={detailData.activity.title}
+                    config={detailData.activity.coding_lab_config}
+                    initialCode={detailData.attempts[0]?.text_content || ''}
+                    isSubmitting={submitting}
+                    canSubmit={detailData.activity.can_submit}
+                    blockReason={detailData.activity.submission_block_reason}
+                    onSubmitCode={async (codeText: string) => {
+                      if (!selectedChildId) return;
+                      const formData = new FormData();
+                      formData.append('text_content', codeText);
+                      try {
+                        await submitParentChildProject({
+                          childId: selectedChildId,
+                          activityId: detailData.activity.activity_id,
+                          formData,
+                        }).unwrap();
+                        toast.success('Coding solution submitted successfully.');
+                        refetchOverview();
+                        refetchActivities();
+                        refetchDetail();
+                      } catch (err: any) {
+                        toast.error(err?.data?.message || 'Failed to submit coding solution.');
+                      }
+                    }}
+                  />
+                ) : detailData.activity.activity_subtype === 'quiz' &&
+                  detailData.activity.quiz_config ? (
+                  <GamifiedQuizView
+                    activityTitle={detailData.activity.title}
+                    config={detailData.activity.quiz_config}
+                    isSubmitting={submitting}
+                    canSubmit={detailData.activity.can_submit}
+                    blockReason={detailData.activity.submission_block_reason}
+                    previousSubmissionText={detailData.attempts[0]?.text_content}
+                    onSubmitQuiz={async (answersPayload: string) => {
+                      if (!selectedChildId) return;
+                      const formData = new FormData();
+                      formData.append('text_content', answersPayload);
+                      try {
+                        await submitParentChildProject({
+                          childId: selectedChildId,
+                          activityId: detailData.activity.activity_id,
+                          formData,
+                        }).unwrap();
+                        toast.success('Quiz answers submitted successfully.');
+                        refetchOverview();
+                        refetchActivities();
+                        refetchDetail();
+                      } catch (err: any) {
+                        toast.error(err?.data?.message || 'Failed to submit quiz.');
+                        throw err;
+                      }
+                    }}
+                  />
+                ) : (
+                  <form
+                    onSubmit={(e) => handleSubmitForChild(e, detailData.activity)}
+                    className="space-y-3 rounded-md border p-4"
+                  >
+                    <h4 className="flex items-center gap-1.5 text-sm font-semibold">
+                      <FileUp className="h-4 w-4 text-indigo-600" />
+                      {detailData.attempts.length > 0
+                        ? `Submit Attempt #${detailData.attempts[0].attempt_number + 1}`
+                        : 'Upload & Submit Document'}
+                    </h4>
+
+                    {detailData.activity.activity_subtype === 'audio_submission' && (
+                      <AudioRecorder
+                        onRecordingReady={(recordedFile) => {
+                          setSelectedFiles((prev) => [...prev, recordedFile].slice(0, 5));
+                          toast.success(`Voice recording attached: ${recordedFile.name}`);
+                        }}
+                      />
+                    )}
+
+                    <textarea
+                      rows={3}
+                      value={textContent}
+                      onChange={(e) => setTextContent(e.target.value)}
+                      placeholder="Optional submission notes or explanation..."
+                      className="w-full rounded-md border p-2.5 text-sm"
+                    />
+
+                    <div>
+                      <label className="mb-1 block text-xs font-medium">
+                        Attachments (up to 5 files · PDF, DOC, DOCX, PPT, PPTX, Images, Audio, Video
+                        · max 10 MB each)
+                      </label>
+                      <input
+                        type="file"
+                        multiple
+                        accept=".pdf,.doc,.docx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.mp4,.webm,.mov,.mp3,.wav,.m4a,.txt,.py,.js,.ts,.java,.cpp,.html,.css,.json,.sql"
+                        onChange={handleFileChange}
+                        className="text-xs"
+                      />
+                      {selectedFiles.length > 0 && (
+                        <div className="mt-2 space-y-1">
+                          {selectedFiles.map((file, idx) => (
+                            <div
+                              key={`${file.name}-${idx}`}
+                              className="flex items-center justify-between rounded bg-muted px-2 py-1 text-xs"
+                            >
+                              <span className="truncate">
+                                {file.name} ({formatFileSize(file.size)})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <Button type="submit" size="sm" disabled={submitting} className="w-full">
+                      <Send className="mr-1.5 h-3.5 w-3.5" />
+                      {submitting ? 'Uploading Submission...' : 'Upload and Submit'}
+                    </Button>
+                  </form>
+                ))}
+
+              {!detailData.activity.can_submit && (
+                <div className="flex items-start gap-2 rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    {detailData.activity.activity_type === 'homework'
+                      ? 'This activity is offline homework and does not accept digital uploads.'
+                      : detailData.activity.submission_block_reason ||
+                        'Submissions are not currently open for this activity.'}
+                  </span>
+                </div>
+              )}
 
               {detailData.attempts.length > 0 ? (
                 <div className="space-y-3 border-t pt-3">

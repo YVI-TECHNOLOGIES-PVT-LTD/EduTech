@@ -3,7 +3,7 @@
  * ==================================================
  * Business logic and deterministic forecasting engine for Financial Planning,
  * Budgeting, and Collections/Receivables Projections.
- * 
+ *
  * Invariants:
  * - Read-only operational analysis respecting the schema freeze.
  * - Strict tenant isolation on org_id.
@@ -13,7 +13,10 @@
  * - Transparent and explainable deterministic formulas (zero unsupported AI claims).
  */
 
-import { FinancePlanningRepository, MonthlyDueSchedule } from '../repositories/FinancePlanningRepository';
+import {
+  FinancePlanningRepository,
+  MonthlyDueSchedule,
+} from '../repositories/FinancePlanningRepository';
 
 export interface ScenarioInputAssumption {
   realizationRatePct: number;
@@ -32,7 +35,7 @@ export interface ScenarioRequestOptions {
 
 export interface ConcessionSensitivityOptions {
   hypotheticalDeltaPct?: number; // e.g. +5% or -5%
-  realizationRatePct?: number;   // e.g. 85%
+  realizationRatePct?: number; // e.g. 85%
 }
 
 export class FinancePlanningService {
@@ -77,7 +80,9 @@ export class FinancePlanningService {
     if (pct === undefined || pct === null || pct === '') return defaultPct;
     const num = Number(pct);
     if (isNaN(num) || !isFinite(num) || num < 0 || num > 100) {
-      throw new Error(`Realization rate percentage must be a finite number between 0 and 100. Received: ${pct}`);
+      throw new Error(
+        `Realization rate percentage must be a finite number between 0 and 100. Received: ${pct}`,
+      );
     }
     return this.roundMoney(num);
   }
@@ -95,7 +100,7 @@ export class FinancePlanningService {
   // =========================================================================
   public static async getOverview(
     tenantOrgId: string,
-    options?: { horizonMonths?: number; startDate?: string; realizationRate?: number }
+    options?: { horizonMonths?: number; startDate?: string; realizationRate?: number },
   ) {
     this.validateTenant(tenantOrgId);
     const horizonMonths = this.sanitizeHorizon(options?.horizonMonths);
@@ -106,19 +111,17 @@ export class FinancePlanningService {
     const [balances, futureDues, dataQuality] = await Promise.all([
       FinancePlanningRepository.getCurrentOperationalBalances(tenantOrgId),
       FinancePlanningRepository.getScheduledDuesSchedule(tenantOrgId, horizonMonths, startDate),
-      FinancePlanningRepository.getDataQualityMetrics(tenantOrgId)
+      FinancePlanningRepository.getDataQualityMetrics(tenantOrgId),
     ]);
 
     const scheduledInHorizonTotal = this.roundMoney(
-      futureDues.reduce((acc, d) => acc + d.remaining_scheduled_due, 0)
+      futureDues.reduce((acc, d) => acc + d.remaining_scheduled_due, 0),
     );
 
-    const projectedCollections = this.roundMoney(
-      scheduledInHorizonTotal * (realizationRate / 100)
-    );
+    const projectedCollections = this.roundMoney(scheduledInHorizonTotal * (realizationRate / 100));
 
     const projectedRemainingReceivables = this.roundMoney(
-      Math.max(0, balances.total_outstanding_due - projectedCollections)
+      Math.max(0, balances.total_outstanding_due - projectedCollections),
     );
 
     return {
@@ -127,55 +130,55 @@ export class FinancePlanningService {
       assumptions: {
         baseline_realization_rate_pct: realizationRate,
         model_type: 'DETERMINISTIC_SCHEDULED_DUE_REALIZATION',
-        persisted_budget_status: 'UNPERSISTED_SIMULATION'
+        persisted_budget_status: 'UNPERSISTED_SIMULATION',
       },
       metrics: {
         // Actual historical data
         historical_successful_collections: {
           value: balances.total_successful_collections,
           type: 'ACTUAL',
-          transaction_count: balances.successful_txns_count
+          transaction_count: balances.successful_txns_count,
         },
         // Current operational balances
         current_outstanding_receivables: {
           value: balances.total_outstanding_due,
           type: 'OPERATIONAL_BALANCE',
-          description: 'Current remaining net dues across all student obligations'
+          description: 'Current remaining net dues across all student obligations',
         },
         current_overdue_receivables: {
           value: balances.total_overdue_amount,
           type: 'OPERATIONAL_BALANCE',
-          overdue_dues_count: balances.overdue_dues_count
+          overdue_dues_count: balances.overdue_dues_count,
         },
         captured_unallocated_funds: {
           value: balances.unallocated_amount,
           type: 'OPERATIONAL_BALANCE',
-          unallocated_txns_count: balances.unallocated_count
+          unallocated_txns_count: balances.unallocated_count,
         },
         // Forward looking scheduled dues
         scheduled_dues_in_horizon: {
           value: scheduledInHorizonTotal,
           type: 'SCHEDULED_OBLIGATION',
-          horizon_months: horizonMonths
+          horizon_months: horizonMonths,
         },
         // Projections
         projected_collections: {
           value: projectedCollections,
           type: 'FORECAST',
-          formula: `scheduled_in_horizon (${scheduledInHorizonTotal}) * ${realizationRate}%`
+          formula: `scheduled_in_horizon (${scheduledInHorizonTotal}) * ${realizationRate}%`,
         },
         projected_remaining_receivables: {
           value: projectedRemainingReceivables,
           type: 'FORECAST',
-          formula: `max(0, current_outstanding (${balances.total_outstanding_due}) - projected_collections (${projectedCollections}))`
-        }
+          formula: `max(0, current_outstanding (${balances.total_outstanding_due}) - projected_collections (${projectedCollections}))`,
+        },
       },
       data_quality: {
         status: dataQuality.data_density_status,
         historical_months_density: dataQuality.historical_distinct_months,
         historical_accuracy_available: false,
-        schema_limitation: 'Schema freeze prohibits durable budget and forecast persistence.'
-      }
+        schema_limitation: 'Schema freeze prohibits durable budget and forecast persistence.',
+      },
     };
   }
 
@@ -184,7 +187,12 @@ export class FinancePlanningService {
   // =========================================================================
   public static async getCollectionsForecast(
     tenantOrgId: string,
-    options?: { horizonMonths?: number; startDate?: string; realizationRate?: number; monthlyAdjustment?: number }
+    options?: {
+      horizonMonths?: number;
+      startDate?: string;
+      realizationRate?: number;
+      monthlyAdjustment?: number;
+    },
   ) {
     this.validateTenant(tenantOrgId);
     const horizonMonths = this.sanitizeHorizon(options?.horizonMonths);
@@ -194,18 +202,16 @@ export class FinancePlanningService {
 
     const [futureDues, historicalActuals] = await Promise.all([
       FinancePlanningRepository.getScheduledDuesSchedule(tenantOrgId, horizonMonths, startDate),
-      FinancePlanningRepository.getHistoricalMonthlyCollections(tenantOrgId, 6)
+      FinancePlanningRepository.getHistoricalMonthlyCollections(tenantOrgId, 6),
     ]);
 
     const monthlyProjections = futureDues.map((dueMonth) => {
       const baseProjected = this.roundMoney(
-        dueMonth.remaining_scheduled_due * (realizationRate / 100)
+        dueMonth.remaining_scheduled_due * (realizationRate / 100),
       );
-      const totalProjected = this.roundMoney(
-        Math.max(0, baseProjected + monthlyAdjustment)
-      );
+      const totalProjected = this.roundMoney(Math.max(0, baseProjected + monthlyAdjustment));
       const projectedRemaining = this.roundMoney(
-        Math.max(0, dueMonth.remaining_scheduled_due - totalProjected)
+        Math.max(0, dueMonth.remaining_scheduled_due - totalProjected),
       );
 
       return {
@@ -220,15 +226,15 @@ export class FinancePlanningService {
         applied_realization_rate_pct: realizationRate,
         monthly_adjustment: monthlyAdjustment,
         projected_collections: totalProjected,
-        projected_remaining_due: projectedRemaining
+        projected_remaining_due: projectedRemaining,
       };
     });
 
     const totalScheduledDue = this.roundMoney(
-      monthlyProjections.reduce((acc, m) => acc + m.remaining_scheduled_due, 0)
+      monthlyProjections.reduce((acc, m) => acc + m.remaining_scheduled_due, 0),
     );
     const totalProjectedCollections = this.roundMoney(
-      monthlyProjections.reduce((acc, m) => acc + m.projected_collections, 0)
+      monthlyProjections.reduce((acc, m) => acc + m.projected_collections, 0),
     );
 
     return {
@@ -237,17 +243,18 @@ export class FinancePlanningService {
       assumptions: {
         realization_rate_pct: realizationRate,
         monthly_adjustment: monthlyAdjustment,
-        model: 'SCHEDULED_DUE_REALIZATION'
+        model: 'SCHEDULED_DUE_REALIZATION',
       },
       summary: {
         total_eligible_scheduled_dues: totalScheduledDue,
         total_projected_collections: totalProjectedCollections,
-        projected_overall_realization_pct: totalScheduledDue > 0
-          ? this.roundMoney((totalProjectedCollections / totalScheduledDue) * 100)
-          : 0
+        projected_overall_realization_pct:
+          totalScheduledDue > 0
+            ? this.roundMoney((totalProjectedCollections / totalScheduledDue) * 100)
+            : 0,
       },
       monthly_projections: monthlyProjections,
-      historical_actuals: historicalActuals
+      historical_actuals: historicalActuals,
     };
   }
 
@@ -256,7 +263,7 @@ export class FinancePlanningService {
   // =========================================================================
   public static async getReceivablesForecast(
     tenantOrgId: string,
-    options?: { horizonMonths?: number; startDate?: string; realizationRate?: number }
+    options?: { horizonMonths?: number; startDate?: string; realizationRate?: number },
   ) {
     this.validateTenant(tenantOrgId);
     const horizonMonths = this.sanitizeHorizon(options?.horizonMonths);
@@ -265,19 +272,17 @@ export class FinancePlanningService {
 
     const [balances, futureDues] = await Promise.all([
       FinancePlanningRepository.getCurrentOperationalBalances(tenantOrgId),
-      FinancePlanningRepository.getScheduledDuesSchedule(tenantOrgId, horizonMonths, startDate)
+      FinancePlanningRepository.getScheduledDuesSchedule(tenantOrgId, horizonMonths, startDate),
     ]);
 
     const scheduledInHorizon = this.roundMoney(
-      futureDues.reduce((acc, d) => acc + d.remaining_scheduled_due, 0)
+      futureDues.reduce((acc, d) => acc + d.remaining_scheduled_due, 0),
     );
 
-    const projectedRecoveries = this.roundMoney(
-      scheduledInHorizon * (realizationRate / 100)
-    );
+    const projectedRecoveries = this.roundMoney(scheduledInHorizon * (realizationRate / 100));
 
     const projectedEndingReceivables = this.roundMoney(
-      Math.max(0, balances.total_outstanding_due - projectedRecoveries)
+      Math.max(0, balances.total_outstanding_due - projectedRecoveries),
     );
 
     return {
@@ -287,8 +292,8 @@ export class FinancePlanningService {
         total_outstanding: balances.total_outstanding_due,
         current_overdue: balances.total_overdue_amount,
         current_not_yet_due: this.roundMoney(
-          Math.max(0, balances.total_outstanding_due - balances.total_overdue_amount)
-        )
+          Math.max(0, balances.total_outstanding_due - balances.total_overdue_amount),
+        ),
       },
       projected_receivables: {
         scheduled_in_horizon: scheduledInHorizon,
@@ -296,8 +301,8 @@ export class FinancePlanningService {
         projected_collections_from_dues: projectedRecoveries,
         projected_ending_outstanding: projectedEndingReceivables,
         projected_net_reduction: this.roundMoney(
-          balances.total_outstanding_due - projectedEndingReceivables
-        )
+          balances.total_outstanding_due - projectedEndingReceivables,
+        ),
       },
       monthly_distribution: futureDues.map((d) => {
         const recovery = this.roundMoney(d.remaining_scheduled_due * (realizationRate / 100));
@@ -305,21 +310,16 @@ export class FinancePlanningService {
           month_year: d.month_year,
           scheduled_remaining_due: d.remaining_scheduled_due,
           projected_collections: recovery,
-          projected_uncollected: this.roundMoney(
-            Math.max(0, d.remaining_scheduled_due - recovery)
-          )
+          projected_uncollected: this.roundMoney(Math.max(0, d.remaining_scheduled_due - recovery)),
         };
-      })
+      }),
     };
   }
 
   // =========================================================================
   // 5. SCENARIO PLANNER (Screen D — Conservative / Expected / Optimistic)
   // =========================================================================
-  public static async calculateScenarios(
-    tenantOrgId: string,
-    options?: ScenarioRequestOptions
-  ) {
+  public static async calculateScenarios(tenantOrgId: string, options?: ScenarioRequestOptions) {
     this.validateTenant(tenantOrgId);
     const horizonMonths = this.sanitizeHorizon(options?.horizonMonths);
     const startDate = options?.startDate || new Date().toISOString().split('T')[0];
@@ -332,11 +332,11 @@ export class FinancePlanningService {
 
     const [balances, futureDues] = await Promise.all([
       FinancePlanningRepository.getCurrentOperationalBalances(tenantOrgId),
-      FinancePlanningRepository.getScheduledDuesSchedule(tenantOrgId, horizonMonths, startDate)
+      FinancePlanningRepository.getScheduledDuesSchedule(tenantOrgId, horizonMonths, startDate),
     ]);
 
     const eligibleScheduledDueTotal = this.roundMoney(
-      futureDues.reduce((acc, d) => acc + d.remaining_scheduled_due, 0)
+      futureDues.reduce((acc, d) => acc + d.remaining_scheduled_due, 0),
     );
 
     // Calculate Scenario Projections
@@ -349,15 +349,15 @@ export class FinancePlanningService {
           month_year: d.month_year,
           scheduled_due: d.remaining_scheduled_due,
           projected_collections: collections,
-          projected_remaining: remaining
+          projected_remaining: remaining,
         };
       });
 
       const totalCollections = this.roundMoney(
-        monthly.reduce((acc, m) => acc + m.projected_collections, 0)
+        monthly.reduce((acc, m) => acc + m.projected_collections, 0),
       );
       const endingReceivables = this.roundMoney(
-        Math.max(0, balances.total_outstanding_due - totalCollections)
+        Math.max(0, balances.total_outstanding_due - totalCollections),
       );
 
       return {
@@ -365,7 +365,7 @@ export class FinancePlanningService {
         assumed_realization_rate_pct: rate,
         total_projected_collections: totalCollections,
         projected_ending_receivables: endingReceivables,
-        monthly_breakdown: monthly
+        monthly_breakdown: monthly,
       };
     };
 
@@ -376,26 +376,30 @@ export class FinancePlanningService {
     // Variance against baseline (expected)
     const conservativeVariance = {
       delta_amount: this.roundMoney(
-        conservative.total_projected_collections - expected.total_projected_collections
+        conservative.total_projected_collections - expected.total_projected_collections,
       ),
-      delta_pct: expected.total_projected_collections > 0
-        ? this.roundMoney(
-            ((conservative.total_projected_collections - expected.total_projected_collections) /
-              expected.total_projected_collections) * 100
-          )
-        : 0
+      delta_pct:
+        expected.total_projected_collections > 0
+          ? this.roundMoney(
+              ((conservative.total_projected_collections - expected.total_projected_collections) /
+                expected.total_projected_collections) *
+                100,
+            )
+          : 0,
     };
 
     const optimisticVariance = {
       delta_amount: this.roundMoney(
-        optimistic.total_projected_collections - expected.total_projected_collections
+        optimistic.total_projected_collections - expected.total_projected_collections,
       ),
-      delta_pct: expected.total_projected_collections > 0
-        ? this.roundMoney(
-            ((optimistic.total_projected_collections - expected.total_projected_collections) /
-              expected.total_projected_collections) * 100
-          )
-        : 0
+      delta_pct:
+        expected.total_projected_collections > 0
+          ? this.roundMoney(
+              ((optimistic.total_projected_collections - expected.total_projected_collections) /
+                expected.total_projected_collections) *
+                100,
+            )
+          : 0,
     };
 
     return {
@@ -403,25 +407,26 @@ export class FinancePlanningService {
       start_date: startDate,
       calculation_timestamp: new Date().toISOString(),
       durable_persistence: false,
-      disclaimer: 'These figures are on-demand simulation scenarios, not persisted or approved institutional budgets.',
+      disclaimer:
+        'These figures are on-demand simulation scenarios, not persisted or approved institutional budgets.',
       baseline_source_balances: {
         eligible_scheduled_dues: eligibleScheduledDueTotal,
-        current_outstanding_receivables: balances.total_outstanding_due
+        current_outstanding_receivables: balances.total_outstanding_due,
       },
       scenarios: {
         conservative: {
           ...conservative,
-          variance_from_baseline: conservativeVariance
+          variance_from_baseline: conservativeVariance,
         },
         expected: {
           ...expected,
-          variance_from_baseline: { delta_amount: 0, delta_pct: 0 }
+          variance_from_baseline: { delta_amount: 0, delta_pct: 0 },
         },
         optimistic: {
           ...optimistic,
-          variance_from_baseline: optimisticVariance
-        }
-      }
+          variance_from_baseline: optimisticVariance,
+        },
+      },
     };
   }
 
@@ -430,7 +435,7 @@ export class FinancePlanningService {
   // =========================================================================
   public static async getAcademicYearOutlook(
     tenantOrgId: string,
-    options?: { realizationRate?: number }
+    options?: { realizationRate?: number },
   ) {
     this.validateTenant(tenantOrgId);
     const realizationRate = this.sanitizePercentage(options?.realizationRate, 85);
@@ -441,22 +446,23 @@ export class FinancePlanningService {
       assumed_realization_rate_pct: realizationRate,
       academic_years: outlookRows.map((ay) => {
         const projectedFutureCollections = this.roundMoney(
-          ay.outstanding_amount * (realizationRate / 100)
+          ay.outstanding_amount * (realizationRate / 100),
         );
         const projectedFinalRealization = this.roundMoney(
-          ay.collected_amount + projectedFutureCollections
+          ay.collected_amount + projectedFutureCollections,
         );
-        const projectedFinalRealizationPct = ay.scheduled_dues_amount > 0
-          ? this.roundMoney((projectedFinalRealization / ay.scheduled_dues_amount) * 100)
-          : 0;
+        const projectedFinalRealizationPct =
+          ay.scheduled_dues_amount > 0
+            ? this.roundMoney((projectedFinalRealization / ay.scheduled_dues_amount) * 100)
+            : 0;
 
         return {
           ...ay,
           projected_future_collections: projectedFutureCollections,
           projected_final_realization_amount: projectedFinalRealization,
-          projected_final_realization_pct: projectedFinalRealizationPct
+          projected_final_realization_pct: projectedFinalRealizationPct,
         };
-      })
+      }),
     };
   }
 
@@ -465,69 +471,74 @@ export class FinancePlanningService {
   // =========================================================================
   public static async calculateConcessionSensitivity(
     tenantOrgId: string,
-    options?: ConcessionSensitivityOptions
+    options?: ConcessionSensitivityOptions,
   ) {
     this.validateTenant(tenantOrgId);
     const deltaPct = Number(options?.hypotheticalDeltaPct || 0);
     const realizationRate = this.sanitizePercentage(options?.realizationRatePct, 85);
 
     if (isNaN(deltaPct) || !isFinite(deltaPct) || deltaPct < -100 || deltaPct > 100) {
-      throw new Error('Hypothetical concession delta percentage must be a finite number between -100 and +100.');
+      throw new Error(
+        'Hypothetical concession delta percentage must be a finite number between -100 and +100.',
+      );
     }
 
     const baseData = await FinancePlanningRepository.getConcessionSensitivityBase(tenantOrgId);
 
     // Calculate current average concession across all concessions
     const totalRecords = baseData.concessions.reduce((acc, c) => acc + c.count, 0);
-    const weightedAvgPct = totalRecords > 0
-      ? this.roundMoney(
-          baseData.concessions.reduce((acc, c) => acc + c.avg_percentage * c.count, 0) / totalRecords
-        )
-      : 0;
+    const weightedAvgPct =
+      totalRecords > 0
+        ? this.roundMoney(
+            baseData.concessions.reduce((acc, c) => acc + c.avg_percentage * c.count, 0) /
+              totalRecords,
+          )
+        : 0;
 
     const hypotheticalAvgPct = this.roundMoney(
-      Math.max(0, Math.min(100, weightedAvgPct + deltaPct))
+      Math.max(0, Math.min(100, weightedAvgPct + deltaPct)),
     );
 
     // Estimated concession discount volume on assessed base
     const currentEstimatedDiscount = this.roundMoney(
-      baseData.total_assessed_base * (weightedAvgPct / 100)
+      baseData.total_assessed_base * (weightedAvgPct / 100),
     );
     const hypotheticalEstimatedDiscount = this.roundMoney(
-      baseData.total_assessed_base * (hypotheticalAvgPct / 100)
+      baseData.total_assessed_base * (hypotheticalAvgPct / 100),
     );
 
     const discountDifference = this.roundMoney(
-      hypotheticalEstimatedDiscount - currentEstimatedDiscount
+      hypotheticalEstimatedDiscount - currentEstimatedDiscount,
     );
 
     // Estimated net demand change
     const estimatedNetDuesChange = this.roundMoney(-discountDifference);
     const estimatedCashRealizationChange = this.roundMoney(
-      estimatedNetDuesChange * (realizationRate / 100)
+      estimatedNetDuesChange * (realizationRate / 100),
     );
 
     return {
       simulation_type: 'HYPOTHETICAL_CONCESSION_SENSITIVITY',
-      disclaimer: 'This simulation is strictly analytical and does not modify, approve, or apply actual student concessions.',
+      disclaimer:
+        'This simulation is strictly analytical and does not modify, approve, or apply actual student concessions.',
       base_metrics: {
         total_assessed_charge_base: baseData.total_assessed_base,
         concession_records_count: totalRecords,
-        current_weighted_average_concession_pct: weightedAvgPct
+        current_weighted_average_concession_pct: weightedAvgPct,
       },
       simulation_parameters: {
         hypothetical_delta_pct: deltaPct,
         hypothetical_average_concession_pct: hypotheticalAvgPct,
-        assumed_collection_realization_rate_pct: realizationRate
+        assumed_collection_realization_rate_pct: realizationRate,
       },
       impact_estimates: {
         current_estimated_concession_amount: currentEstimatedDiscount,
         hypothetical_estimated_concession_amount: hypotheticalEstimatedDiscount,
         estimated_concession_change_amount: discountDifference,
         estimated_net_scheduled_dues_change: estimatedNetDuesChange,
-        estimated_cash_collection_change: estimatedCashRealizationChange
+        estimated_cash_collection_change: estimatedCashRealizationChange,
       },
-      concession_categories: baseData.concessions
+      concession_categories: baseData.concessions,
     };
   }
 
@@ -545,7 +556,7 @@ export class FinancePlanningService {
   public static async exportPlanningCSV(
     tenantOrgId: string,
     exportType: 'collections_forecast' | 'scenario_planner' | 'academic_year_outlook',
-    options?: any
+    options?: any,
   ): Promise<string> {
     this.validateTenant(tenantOrgId);
 
@@ -567,7 +578,7 @@ export class FinancePlanningService {
         'Realization Rate (%)',
         'Projected Collections (INR)',
         'Projected Remaining (INR)',
-        'Classification'
+        'Classification',
       );
 
       for (const m of forecast.monthly_projections) {
@@ -583,7 +594,7 @@ export class FinancePlanningService {
           this.sanitizeCsvField(m.applied_realization_rate_pct),
           this.sanitizeCsvField(m.projected_collections),
           this.sanitizeCsvField(m.projected_remaining_due),
-          this.sanitizeCsvField('DETERMINISTIC_FORECAST')
+          this.sanitizeCsvField('DETERMINISTIC_FORECAST'),
         ]);
       }
     } else if (exportType === 'scenario_planner') {
@@ -596,13 +607,13 @@ export class FinancePlanningService {
         'Projected Ending Receivables (INR)',
         'Variance from Baseline (INR)',
         'Variance (%)',
-        'Classification'
+        'Classification',
       );
 
       const scList = [
         scenarios.scenarios.conservative,
         scenarios.scenarios.expected,
-        scenarios.scenarios.optimistic
+        scenarios.scenarios.optimistic,
       ];
 
       for (const sc of scList) {
@@ -614,7 +625,7 @@ export class FinancePlanningService {
           this.sanitizeCsvField(sc.projected_ending_receivables),
           this.sanitizeCsvField(sc.variance_from_baseline.delta_amount),
           this.sanitizeCsvField(sc.variance_from_baseline.delta_pct),
-          this.sanitizeCsvField('SIMULATION_SCENARIO')
+          this.sanitizeCsvField('SIMULATION_SCENARIO'),
         ]);
       }
     } else {
@@ -630,7 +641,7 @@ export class FinancePlanningService {
         'Outstanding Dues (INR)',
         'Current Realization (%)',
         'Projected Future Collections (INR)',
-        'Projected Final Realization (INR)'
+        'Projected Final Realization (INR)',
       );
 
       for (const ay of outlook.academic_years) {
@@ -645,21 +656,23 @@ export class FinancePlanningService {
           this.sanitizeCsvField(ay.outstanding_amount),
           this.sanitizeCsvField(ay.realization_rate_pct),
           this.sanitizeCsvField(ay.projected_future_collections),
-          this.sanitizeCsvField(ay.projected_final_realization_amount)
+          this.sanitizeCsvField(ay.projected_final_realization_amount),
         ]);
       }
     }
 
-    const disclaimerComment = '# NOTICE: Generated via EduTrack ERP Financial Planning Engine (Simulation Model)';
+    const disclaimerComment =
+      '# NOTICE: Generated via EduLyf ERP Financial Planning Engine (Simulation Model)';
     const timestampComment = `# Generated At: ${timestamp}`;
-    const freezeComment = '# Schema Constraint: Unpersisted calculation scenarios. Not an approved institutional budget.';
+    const freezeComment =
+      '# Schema Constraint: Unpersisted calculation scenarios. Not an approved institutional budget.';
 
     return [
       disclaimerComment,
       timestampComment,
       freezeComment,
       headers.join(','),
-      ...rows.map(r => r.join(','))
+      ...rows.map((r) => r.join(',')),
     ].join('\n');
   }
 }

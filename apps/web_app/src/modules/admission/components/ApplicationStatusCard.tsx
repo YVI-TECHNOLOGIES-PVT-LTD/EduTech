@@ -170,44 +170,21 @@ export const ApplicationStatusCard: React.FC<ApplicationStatusCardProps> = ({ ap
   const [isAcceptingOffer, setIsAcceptingOffer] = React.useState(false);
   const dispatch = useDispatch();
 
+  const hasConfirmedStudent = Boolean(
+    application.students?.admission_no &&
+    !String(application.students.admission_no).startsWith('PROV-'),
+  );
   const isEnrolled = Boolean(
     application.is_enrolled ||
-    application.students ||
+    hasConfirmedStudent ||
     rawStage === 'enrolled' ||
     appStatus === 'enrolled',
   );
   const effectiveStage = isEnrolled ? 'enrolled' : rawStage;
 
-  const handleAcceptOffer = async () => {
+  const handleReviewOfferAndPay = () => {
     if (!appId) return;
-    setIsAcceptingOffer(true);
-    try {
-      const res: any = await admissionApi.acceptOffer({ application_id: appId });
-      dispatch(
-        apiSlice.util.invalidateTags([
-          'ParentPortal',
-          'Application',
-          'Student',
-          'Parent',
-          'Enrollment',
-        ]),
-      );
-      if (res?.enrolled) {
-        toast.success(
-          'Congratulations! Admission offer accepted. Student enrollment is finalized.',
-        );
-        navigate('/app/parent/dashboard');
-      } else {
-        toast.success(
-          res?.message ||
-            'Admission offer accepted. Please settle admission fee to finalize enrollment.',
-        );
-      }
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || err?.message || 'Failed to accept admission offer');
-    } finally {
-      setIsAcceptingOffer(false);
-    }
+    navigate(`/app/admissions/fees?appId=${appId}`);
   };
 
   const handleStatusChange = async (newStatus: string) => {
@@ -366,21 +343,11 @@ export const ApplicationStatusCard: React.FC<ApplicationStatusCardProps> = ({ ap
         {appStatus === 'approved' && !isEnrolled && (
           <Button
             size="sm"
-            disabled={isAcceptingOffer}
-            onClick={handleAcceptOffer}
+            onClick={handleReviewOfferAndPay}
             className="w-full sm:w-auto font-bold text-xs flex items-center justify-center space-x-1.5 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
           >
-            {isAcceptingOffer ? (
-              <>
-                <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                <span>Enrolling...</span>
-              </>
-            ) : (
-              <>
-                <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-                <span>Accept Offer &amp; Enroll</span>
-              </>
-            )}
+            <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+            <span>Review Offer &amp; Pay Q1 Fee</span>
           </Button>
         )}
         {isEnrolled && (

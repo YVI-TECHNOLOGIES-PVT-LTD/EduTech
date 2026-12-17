@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { RotateCcw, Loader2, AlertTriangle, Send } from 'lucide-react';
 import { useVerifyAdmissionDocumentMutation } from '@/shared/api/admission.api';
-import { toast } from '@/components/ui/use-toast';
+import { toast } from 'sonner';
 
 export interface RequestResubmissionDialogProps {
   open: boolean;
@@ -53,8 +53,7 @@ export const RequestResubmissionDialog: React.FC<RequestResubmissionDialogProps>
         verification_remarks: remarks.trim(),
       }).unwrap();
 
-      toast({
-        title: 'Resubmission Requested',
+      toast.success('Resubmission Requested', {
         description: `Correction request sent for "${document.document_name || 'Document'}".`,
       });
 
@@ -62,11 +61,11 @@ export const RequestResubmissionDialog: React.FC<RequestResubmissionDialogProps>
       onOpenChange(false);
       onSuccess?.();
     } catch (err: any) {
-      toast({
-        title: 'Action Failed',
-        description:
-          err?.data?.error || err?.message || 'Failed to request resubmission. Please try again.',
-        variant: 'destructive',
+      const msg =
+        err?.data?.error || err?.message || 'Failed to request resubmission. Please try again.';
+      setError(msg);
+      toast.error('Action Failed', {
+        description: msg,
       });
     }
   };

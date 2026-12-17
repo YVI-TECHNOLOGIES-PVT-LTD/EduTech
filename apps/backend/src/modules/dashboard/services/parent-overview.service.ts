@@ -453,7 +453,7 @@ export class ParentOverviewService {
 
         return {
           student_id: student.student_id,
-          admission_no: student.admission_no,
+          admission_no: student.admission_no || '',
           first_name: student.first_name,
           last_name: student.last_name,
           full_name: fullName,
@@ -484,8 +484,8 @@ export class ParentOverviewService {
             full_name: fullName,
             first_name: student.first_name,
             last_name: student.last_name,
-            admission_no: student.admission_no,
-            student_code: student.admission_no, // preserved backward-compatible alias
+            admission_no: student.admission_no || '',
+            student_code: student.admission_no || '', // preserved backward-compatible alias
             status: student.status,
             academic_year_id: academicYear?.academic_year_id || null,
             academic_year_name: academicYearName,

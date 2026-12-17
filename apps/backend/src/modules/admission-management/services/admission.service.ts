@@ -1,3 +1,4 @@
+import { performance } from 'perf_hooks';
 import prisma from '../../../lib/prismaClient';
 import { application_status } from '@prisma/client';
 import { AdmissionRepository } from '../repositories/admission.repository';
@@ -32,6 +33,7 @@ export class AdmissionService {
     performedBy?: string | null,
     userOrgId?: string,
   ): Promise<ApplicationResponseDto> {
+    const tStart = performance.now();
     ApplicationValidator.validateCreate(dto);
 
     const isValidUuid = (id?: string | null) =>
@@ -308,12 +310,6 @@ export class AdmissionService {
                 },
                 academic_years: true,
                 organizations: true,
-                admission_documents: {
-                  include: { document_types: true },
-                },
-                application_assessments: true,
-                admission_decisions: true,
-                admission_fee_payments: true,
               },
             });
 
@@ -429,6 +425,14 @@ export class AdmissionService {
       });
     }
 
+    const totalMs = Math.round(performance.now() - tStart);
+    logger.info('[Perf][AdmissionService.createApplication]', {
+      applicationId: application.application_id,
+      orgId: safeOrgId,
+      isNew: txResult.isNew,
+      durationMs: totalMs,
+    });
+
     return AdmissionMapper.toResponseDto(application);
   }
 
@@ -502,13 +506,30 @@ export class AdmissionService {
     performedBy?: string | null,
     isParentOnly?: boolean,
   ): Promise<ApplicationResponseDto> {
-    const existing = await AdmissionRepository.findById(id);
+    const tStart = performance.now();
+    const existing = await AdmissionRepository.findSubmissionContextById(id);
     if (!existing) {
       throw new ApplicationNotFoundError(id);
     }
+    const tLookupMs = Math.round(performance.now() - tStart);
+
+    const tValidateStart = performance.now();
+    const [parent, mandatoryDocTypes] = await Promise.all([
+      performedBy && isParentOnly
+        ? prisma.parents.findUnique({
+            where: { user_id: performedBy },
+            select: { parent_id: true },
+          })
+        : Promise.resolve(null),
+      targetStatus === application_status.submitted
+        ? prisma.document_types.findMany({
+            where: { org_id: existing.org_id, is_active: true, is_mandatory: true },
+            select: { document_type_id: true, document_name: true },
+          })
+        : Promise.resolve([]),
+    ]);
 
     if (performedBy && isParentOnly) {
-      const parent = await prisma.parents.findUnique({ where: { user_id: performedBy } });
       const isOwner =
         (parent && existing.leads?.parent_id === parent.parent_id) ||
         existing.created_by === performedBy ||
@@ -527,9 +548,6 @@ export class AdmissionService {
 
     // If transitioning to submitted, enforce mandatory document completeness
     if (targetStatus === application_status.submitted) {
-      const mandatoryDocTypes = await prisma.document_types.findMany({
-        where: { org_id: existing.org_id, is_active: true, is_mandatory: true },
-      });
       const uploadedDocTypeIds = new Set(
         (existing.admission_documents || []).map((d: any) => d.document_type_id),
       );
@@ -542,12 +560,11 @@ export class AdmissionService {
         );
       }
     }
+    const tValidateMs = Math.round(performance.now() - tValidateStart);
 
-    const updated = await AdmissionRepository.updateStatus(id, targetStatus);
-
-    // Synchronize candidate lead stage if linked lead exists
+    const tWriteStart = performance.now();
+    let targetLeadStage: import('@prisma/client').lead_stage | null = null;
     if (existing.lead_id) {
-      let targetLeadStage: import('@prisma/client').lead_stage | null = null;
       if (targetStatus === application_status.submitted) targetLeadStage = 'application_submitted';
       else if (targetStatus === application_status.documents_pending)
         targetLeadStage = 'document_verification';
@@ -556,30 +573,41 @@ export class AdmissionService {
       else if (targetStatus === application_status.approved) targetLeadStage = 'admission_approved';
       else if (targetStatus === application_status.waitlisted) targetLeadStage = 'waitlisted';
       else if (targetStatus === application_status.rejected) targetLeadStage = 'rejected';
-
-      if (targetLeadStage) {
-        await prisma.leads
-          .update({
-            where: { lead_id: existing.lead_id },
-            data: {
-              stage: targetLeadStage,
-              updated_at: new Date(),
-              updated_by: performedBy || undefined,
-            },
-          })
-          .catch((err) => {
-            logger.warn(`Could not sync lead stage for lead ${existing.lead_id}: ${err.message}`);
-          });
-      }
     }
+
+    const [updated] = await Promise.all([
+      AdmissionRepository.updateStatus(id, targetStatus),
+      existing.lead_id && targetLeadStage
+        ? prisma.leads
+            .update({
+              where: { lead_id: existing.lead_id },
+              data: {
+                stage: targetLeadStage,
+                updated_at: new Date(),
+                updated_by: performedBy || undefined,
+              },
+            })
+            .catch((err) => {
+              logger.warn(`Could not sync lead stage for lead ${existing.lead_id}: ${err.message}`);
+            })
+        : Promise.resolve(null),
+    ]);
+    const tWriteMs = Math.round(performance.now() - tWriteStart);
 
     logger.info(
       `Admission application status changed: ${id} (${existing.status} -> ${targetStatus})`,
       {
         applicationId: id,
+        orgId: existing.org_id,
         previousStatus: existing.status,
         newStatus: targetStatus,
         performedBy,
+        timingMs: {
+          lookup: tLookupMs,
+          validate: tValidateMs,
+          write: tWriteMs,
+          total: Math.round(performance.now() - tStart),
+        },
       },
     );
 

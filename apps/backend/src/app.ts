@@ -34,6 +34,7 @@ const allowedOrigins = [
   'http://localhost:5173',
   'http://127.0.0.1:5173',
   'https://eduaisys.netlify.app',
+  'https://edulyf.netlify.app',
   'https://edulyfe.netlify.app',
   'https://edutrackcom.netlify.app',
   'https://appsms.netlify.app',
@@ -92,8 +93,24 @@ app.use('/api/auth/verify-otp', authRateLimiter);
 app.use('/api/v1/admission/verify-otp', authRateLimiter);
 app.use('/api', publicRateLimiter);
 
-// 5. Structured Request Logger
+// 5. Structured Request Logger & Slow-Endpoint Telemetry
 app.use(requestLoggerMiddleware);
+app.use((req, res, next) => {
+  const reqId =
+    (req.headers['x-correlation-id'] as string) ||
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  res.setHeader('x-request-id', reqId);
+  const startHr = process.hrtime.bigint();
+  res.on('finish', () => {
+    const durationMs = Number(process.hrtime.bigint() - startHr) / 1e6;
+    if (durationMs > 2500 || res.statusCode >= 500) {
+      console.warn(
+        `[PerfTelemetry] ${req.method} ${req.originalUrl} status=${res.statusCode} duration=${durationMs.toFixed(0)}ms requestId=${reqId}`,
+      );
+    }
+  });
+  next();
+});
 
 // Health Check Probes
 app.use('/health', healthRouter);

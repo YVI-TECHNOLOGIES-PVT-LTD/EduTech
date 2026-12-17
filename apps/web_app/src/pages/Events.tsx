@@ -53,7 +53,7 @@ export default function Events() {
     <div className="overflow-hidden">
       {/* Cinematic Hero Section */}
       <CinematicPageHero
-        eyebrow="EDULYFE EVENTS"
+        eyebrow="EDULYF EVENTS"
         title="Moments That Bring Our Learning Community Together"
         accentText="Learning Community"
         description="Stay connected with workshops, ceremonies, exhibitions, and campus activities."

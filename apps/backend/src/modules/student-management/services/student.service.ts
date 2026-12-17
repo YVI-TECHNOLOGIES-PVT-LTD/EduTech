@@ -16,6 +16,7 @@ import { StudentMapper } from '../mappers/student.mapper';
 import { StudentResponseDto, PaginatedResponse } from '../dto/response/student.response.dto';
 import { StudentEvents, StudentEventType } from '../events/student.events';
 import { logger } from '../../../utils/logger';
+import { RollNumberService } from './roll-number.service';
 import { StorageService } from '../../../services/storage.service';
 import { UserAvatarRepository } from '../../user-management/repositories/user-avatar.repository';
 import { UserAvatarService } from '../../user-management/services/user-avatar.service';
@@ -352,14 +353,10 @@ export class StudentService {
       );
     }
 
-    // GATING RULE 2: Admission Fee Payment must be 'paid' or 'waived'
-    const feePayment = app.admission_fee_payments;
-    if (
-      !feePayment ||
-      (feePayment.payment_status !== 'paid' && feePayment.payment_status !== 'waived')
-    ) {
-      throw new StudentValidationError('Admission fee payment is required before enrollment.');
-    }
+    // GATING RULE 2: First-Quarter Mock Payment & Offer Acceptance Gate (Mandatory Backend Gate)
+    const { AdmissionOnboardingWorkflowService } =
+      await import('../../admission-management/services/admission-onboarding-workflow.service');
+    await AdmissionOnboardingWorkflowService.assertRegistrationGateSatisfied(applicationId);
 
     // GATING RULE 3: Resolve Academic Year Grade
     const aygId = app.leads?.academic_year_grade_id;
@@ -553,13 +550,19 @@ export class StudentService {
           }
         }
 
+        const resolvedRollNumber =
+          body?.roll_number && body.roll_number.trim() !== ''
+            ? body.roll_number.trim()
+            : resolvedSectionId
+              ? await RollNumberService.allocateNextRollNumberInTx(tx, resolvedSectionId)
+              : undefined;
+
         enrollment = await tx.student_enrollments.create({
           data: {
             student_id: student.student_id,
             academic_year_grade_id: aygId,
             section_id: resolvedSectionId,
-            roll_number:
-              body?.roll_number && body.roll_number.trim() !== '' ? body.roll_number : undefined,
+            roll_number: resolvedRollNumber,
             enrollment_date: new Date(),
             status: 'active',
             remarks: body?.remarks || 'Enrolled from approved application',
@@ -592,6 +595,23 @@ export class StudentService {
 
       return { student, enrollment, parent };
     });
+
+    // Activate Parent Onboarding state cleanly after verified student registration
+    try {
+      await AdmissionOnboardingWorkflowService.recordOnboardingActivated({
+        applicationId,
+        actorId: authorUuid || null,
+        studentId: result.student.student_id,
+        admissionNo: result.student.admission_no,
+        parentId: result.parent?.parent_id || null,
+        enrollmentId: result.enrollment?.enrollment_id || null,
+      });
+    } catch (onboardingErr: any) {
+      logger.warn('Non-fatal error recording parent onboarding activation', {
+        applicationId,
+        error: onboardingErr?.message,
+      });
+    }
 
     // ADMISSION STUDENT PHOTOGRAPH COPYING (Post-Student Creation)
     const targetUserId = result.student?.user_id || null;

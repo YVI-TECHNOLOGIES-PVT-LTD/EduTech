@@ -226,7 +226,7 @@ razorpayRouter.post('/create-order', authenticate, async (req: Request, res: Res
     const notes = {
       ...(req.body.notes || {}),
       mode: 'sandbox_demo',
-      demo_notice: 'Gateway payment verified — demo only; EduTrack ledger not updated.',
+      demo_notice: 'Gateway payment verified — demo only; EduLyf ledger not updated.',
     };
 
     let orderId: string;
@@ -298,7 +298,7 @@ razorpayRouter.post('/create-order', authenticate, async (req: Request, res: Res
       currency: orderCurrency,
       key_id: keyId,
       is_demo: true,
-      notice: 'Gateway payment verified — demo only; EduTrack ledger not updated.',
+      notice: 'Gateway payment verified — demo only; EduLyf ledger not updated.',
     });
   } catch (error: any) {
     const status = error.response?.status || error.statusCode || error.status;
@@ -527,6 +527,9 @@ razorpayRouter.post('/verify-payment', async (req: Request, res: Response) => {
           payment_method: orderRecord.payment_transactions[0].payment_method,
           status: orderRecord.payment_transactions[0].status,
           amount: Number(orderRecord.amount),
+          failure_code: orderRecord.payment_transactions[0].failure_code,
+          failure_message: orderRecord.payment_transactions[0].failure_message,
+          gateway_response: orderRecord.payment_transactions[0].gateway_response,
           payment_orders: orderRecord,
         };
       }
@@ -632,7 +635,7 @@ razorpayRouter.post('/verify-payment', async (req: Request, res: Response) => {
           status: 'committed',
           is_demo: false,
           ledger_updated: true,
-          message: 'Payment verified and committed to EduTrack ledger',
+          message: 'Payment verified and committed to EduLyf ledger',
           order_id: orderId,
           payment_id: paymentId,
           transaction_id: localTx.payment_transaction_id,
@@ -728,116 +731,104 @@ razorpayRouter.post('/verify-payment', async (req: Request, res: Response) => {
             };
           }
 
-          // Concurrency control 2: Row-level lock on student_charge_dues to serialize different concurrent transactions on the same due
-          if (order.student_charge_due_id) {
-            const lockedDues: any[] = await tx.$queryRaw`
-            SELECT student_charge_due_id, amount_due, status
-            FROM student_charge_dues
-            WHERE student_charge_due_id = ${order.student_charge_due_id}::uuid
-            FOR UPDATE
-          `;
+          // Concurrency control 2: Row-level lock on student_charge_dues (supports single or multi-due checkout)
+          const storedDueIds = PaymentRepository.extractStoredDueIds(order, localTx);
+          const requestedAmount = Number(order.amount);
+          const planResult = await PaymentRepository.planMultiDueAllocations(
+            tx,
+            storedDueIds,
+            requestedAmount,
+          );
 
-            if (lockedDues.length > 0) {
-              const dueRow = lockedDues[0];
-              const dueAmount = Number(dueRow.amount_due);
-
-              if (dueRow.status === 'cancelled' || dueRow.status === 'waived') {
-                await PaymentRepository.updatePaymentTransaction(
-                  localTx.payment_transaction_id,
-                  {
-                    status: 'pending',
-                    gatewayTransactionId: paymentId,
-                    transactionDate: new Date(),
-                    failureCode: 'DUE_INELIGIBLE',
-                    failureMessage: `Payment captured at gateway (${paymentId}), but fee due is ${dueRow.status}; cannot receive allocations. Reconciliation required.`,
-                    gatewayResponse: {
-                      ...gatewayPayment,
-                      gateway_status: 'captured',
-                      gateway_payment_id: paymentId,
-                      gateway_captured: true,
-                      ledger_allocated: false,
-                      reconciliation_required: true,
-                      reconciliation_reason: 'DUE_INELIGIBLE',
-                      due_status: dueRow.status,
-                    },
-                  },
-                  tx,
-                );
-                await PaymentRepository.updatePaymentOrderStatus(
-                  order.payment_order_id,
-                  'pending',
-                  null,
-                  tx,
-                );
-                return {
-                  alreadyCommitted: false,
-                  rejectedReason: 'DUE_INELIGIBLE',
-                  dueStatus: dueRow.status,
-                  transactionId: localTx.payment_transaction_id,
-                };
-              }
-
-              const totalAllocatedBefore = await PaymentRepository.getTotalAllocatedForDue(
-                order.student_charge_due_id,
-                tx,
-              );
-              const remainingDue = dueAmount - totalAllocatedBefore;
-              const requestedAmount = Number(order.amount);
-
-              if (requestedAmount > remainingDue + 0.001) {
-                logger.warn(
-                  '[Razorpay Standard Checkout] Payment allocation exceeds eligible remaining due balance',
-                  {
-                    studentChargeDueId: order.student_charge_due_id,
-                    dueAmount,
-                    totalAllocatedBefore,
-                    remainingDue,
-                    requestedAmount,
-                    paymentTransactionId: localTx.payment_transaction_id,
-                  },
-                );
-
-                // Safely mark transaction and order as pending for reconciliation
-                // Uses status: 'pending' (PRESERVES GATEWAY CAPTURE, NOT 'failed'!)
-                await PaymentRepository.updatePaymentTransaction(
-                  localTx.payment_transaction_id,
-                  {
-                    status: 'pending',
-                    gatewayTransactionId: paymentId,
-                    transactionDate: new Date(),
-                    failureCode: 'EXCEEDS_REMAINING_DUE',
-                    failureMessage: `Payment of ₹${requestedAmount} captured at gateway (${paymentId}) but exceeds eligible remaining due balance of ₹${remainingDue}. Reconciliation required.`,
-                    gatewayResponse: {
-                      ...gatewayPayment,
-                      gateway_status: 'captured',
-                      gateway_payment_id: paymentId,
-                      gateway_captured: true,
-                      ledger_allocated: false,
-                      reconciliation_required: true,
-                      reconciliation_reason: 'EXCEEDS_REMAINING_DUE',
-                      attempted_amount: requestedAmount,
-                      remaining_due: remainingDue,
-                    },
-                  },
-                  tx,
-                );
-                await PaymentRepository.updatePaymentOrderStatus(
-                  order.payment_order_id,
-                  'pending',
-                  null,
-                  tx,
-                );
-
-                return {
-                  alreadyCommitted: false,
-                  exceedsDue: true,
-                  remainingDue,
-                  requestedAmount,
-                  transactionId: localTx.payment_transaction_id,
-                };
-              }
-            }
+          if (planResult.rejectedReason === 'DUE_INELIGIBLE') {
+            await PaymentRepository.updatePaymentTransaction(
+              localTx.payment_transaction_id,
+              {
+                status: 'pending',
+                gatewayTransactionId: paymentId,
+                transactionDate: new Date(),
+                failureCode: 'DUE_INELIGIBLE',
+                failureMessage: `Payment captured at gateway (${paymentId}), but fee due is ${planResult.dueStatus}; cannot receive allocations. Reconciliation required.`,
+                gatewayResponse: {
+                  ...gatewayPayment,
+                  gateway_status: 'captured',
+                  gateway_payment_id: paymentId,
+                  gateway_captured: true,
+                  ledger_allocated: false,
+                  reconciliation_required: true,
+                  reconciliation_reason: 'DUE_INELIGIBLE',
+                  due_status: planResult.dueStatus,
+                },
+              },
+              tx,
+            );
+            await PaymentRepository.updatePaymentOrderStatus(
+              order.payment_order_id,
+              'pending',
+              null,
+              tx,
+            );
+            return {
+              alreadyCommitted: false,
+              rejectedReason: 'DUE_INELIGIBLE',
+              dueStatus: planResult.dueStatus,
+              transactionId: localTx.payment_transaction_id,
+            };
           }
+
+          if (planResult.exceedsDue) {
+            const remainingDue = planResult.totalRemainingAcrossDues;
+            logger.warn(
+              '[Razorpay Standard Checkout] Payment allocation exceeds eligible remaining due balance',
+              {
+                dueIds: storedDueIds,
+                remainingDue,
+                requestedAmount,
+                paymentTransactionId: localTx.payment_transaction_id,
+              },
+            );
+
+            // Safely mark transaction and order as pending for reconciliation
+            // Uses status: 'pending' (PRESERVES GATEWAY CAPTURE, NOT 'failed'!)
+            await PaymentRepository.updatePaymentTransaction(
+              localTx.payment_transaction_id,
+              {
+                status: 'pending',
+                gatewayTransactionId: paymentId,
+                transactionDate: new Date(),
+                failureCode: 'EXCEEDS_REMAINING_DUE',
+                failureMessage: `Payment of ₹${requestedAmount} captured at gateway (${paymentId}) but exceeds eligible remaining due balance of ₹${remainingDue}. Reconciliation required.`,
+                gatewayResponse: {
+                  ...gatewayPayment,
+                  gateway_status: 'captured',
+                  gateway_payment_id: paymentId,
+                  gateway_captured: true,
+                  ledger_allocated: false,
+                  reconciliation_required: true,
+                  reconciliation_reason: 'EXCEEDS_REMAINING_DUE',
+                  attempted_amount: requestedAmount,
+                  remaining_due: remainingDue,
+                },
+              },
+              tx,
+            );
+            await PaymentRepository.updatePaymentOrderStatus(
+              order.payment_order_id,
+              'pending',
+              null,
+              tx,
+            );
+
+            return {
+              alreadyCommitted: false,
+              exceedsDue: true,
+              remainingDue,
+              requestedAmount,
+              transactionId: localTx.payment_transaction_id,
+            };
+          }
+
+          const dueAllocPlan = planResult.dueAllocPlan;
 
           // 1. Update payment transaction to success
           const updatedTx = await PaymentRepository.updatePaymentTransaction(
@@ -859,35 +850,16 @@ razorpayRouter.post('/verify-payment', async (req: Request, res: Response) => {
             tx,
           );
 
-          // 3. Create payment allocation
-          if (order.student_charge_due_id) {
-            await PaymentRepository.createPaymentAllocation(
-              {
-                paymentTransactionId: updatedTx.payment_transaction_id,
-                studentChargeDueId: order.student_charge_due_id,
-                allocatedAmount: Number(order.amount),
-                notes: `Verified Standard Checkout payment (${paymentId})`,
-              },
-              tx,
-            );
-
-            // 4. Update student charge due status using cumulative allocation
-            const due = order.student_charge_dues;
-            if (due) {
-              const dueAmount = Number(due.amount_due || due.amount_due_total || order.amount);
-              const totalAllocated = await PaymentRepository.getTotalAllocatedForDue(
-                order.student_charge_due_id,
-                tx,
-              );
-              const newDueStatus = totalAllocated >= dueAmount ? 'paid' : 'partially_paid';
-              await PaymentRepository.updateDueStatus(
-                order.student_charge_due_id,
-                newDueStatus,
-                null,
-                tx,
-              );
-            }
-          }
+          // 3 & 4. Create payment allocations across all target dues & update due statuses
+          await PaymentRepository.commitMultiDueAllocations(tx, {
+            paymentTransactionId: updatedTx.payment_transaction_id,
+            dueAllocPlan,
+            fallbackDueId: order.student_charge_due_id,
+            fallbackDue: order.student_charge_dues,
+            totalAmount: requestedAmount,
+            notes: `Verified Standard Checkout payment (${paymentId})`,
+            updatedBy: null,
+          });
 
           // 5. Build official receipt document
           const receipt = await PaymentRepository.getReceiptDetails(
@@ -983,7 +955,7 @@ razorpayRouter.post('/verify-payment', async (req: Request, res: Response) => {
         status: 'committed',
         is_demo: false,
         ledger_updated: true,
-        message: 'Payment verified and committed to EduTrack ledger',
+        message: 'Payment verified and committed to EduLyf ledger',
         order_id: orderId,
         payment_id: paymentId,
         transaction_id: committedResult.transaction.payment_transaction_id,
@@ -1005,7 +977,7 @@ razorpayRouter.post('/verify-payment', async (req: Request, res: Response) => {
       status: 'demo_verified',
       is_demo: true,
       ledger_updated: false,
-      message: 'Gateway payment verified — demo only; EduTrack ledger not updated.',
+      message: 'Gateway payment verified — demo only; EduLyf ledger not updated.',
       order_id: orderId,
       payment_id: paymentId,
       amount: gatewayPayment.amount,
@@ -1168,7 +1140,7 @@ razorpayRouter.get(
         <html>
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>Order Not Found - EduTrack ERP</title>
+          <title>Order Not Found - EduLyf ERP</title>
           <style>
             body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #0f172a; color: #f8fafc; }
             .card { background: #1e293b; padding: 32px; border-radius: 20px; max-width: 400px; text-align: center; border: 1px solid #334155; }
@@ -1181,7 +1153,7 @@ razorpayRouter.get(
           <div class="card">
             <h2>Payment Order Not Found</h2>
             <p>The requested fee payment order could not be located or has expired.</p>
-            <a href="edutrack://parent/fees">Return to EduTrack App</a>
+            <a href="edutrack://parent/fees">Return to EduLyf App</a>
           </div>
         </body>
         </html>
@@ -1228,7 +1200,7 @@ razorpayRouter.get(
         <html>
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>Payment Settled - EduTrack ERP</title>
+          <title>Payment Settled - EduLyf ERP</title>
           <style>
             body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #0f172a; color: #f8fafc; padding: 20px; box-sizing: border-box; }
             .card { background: #1e293b; padding: 32px; border-radius: 24px; max-width: 440px; width: 100%; text-align: center; border: 1px solid #334155; box-shadow: 0 20px 40px rgba(0,0,0,0.5); }
@@ -1253,7 +1225,7 @@ razorpayRouter.get(
               <div class="row"><span class="label">Obligation:</span><span class="val">${termName}</span></div>
               <div class="row"><span class="label">Transaction Ref:</span><span class="val">${txReference}</span></div>
             </div>
-            <a class="btn" href="edutrack://parent/fees?status=success&txId=${latestTx.payment_transaction_id}">Return to EduTrack App</a>
+            <a class="btn" href="edutrack://parent/fees?status=success&txId=${latestTx.payment_transaction_id}">Return to EduLyf App</a>
           </div>
         </body>
         </html>
@@ -1267,7 +1239,7 @@ razorpayRouter.get(
       <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>EduTrack ERP - Secure Fee Checkout</title>
+        <title>EduLyf ERP - Secure Fee Checkout</title>
         ${!isSimulation ? '<script src="https://checkout.razorpay.com/v1/checkout.js"></script>' : ''}
         <style>
           * { box-sizing: border-box; }
@@ -1421,7 +1393,7 @@ razorpayRouter.get(
             <div class="header">
               <div class="logo">E</div>
               <div class="title-box">
-                <h1>EduTrack ERP</h1>
+                <h1>EduLyf ERP</h1>
                 <p>Parent Payment Gateway</p>
               </div>
             </div>
@@ -1490,7 +1462,7 @@ razorpayRouter.get(
               <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">Transaction:</span><span id="succ-tx" style="font-family:monospace; color:#cbd5e1;">-</span></div>
             </div>
             <a id="return-app-btn" class="btn-primary" href="edutrack://parent/fees?status=success">
-              Return to EduTrack App
+              Return to EduLyf App
             </a>
           </div>
 
@@ -1523,7 +1495,7 @@ razorpayRouter.get(
               key: "${keyId}",
               amount: ${amountInPaise},
               currency: "${currency}",
-              name: "EduTrack ERP",
+              name: "EduLyf ERP",
               description: "Fee Payment - ${studentName}",
               order_id: "${gatewayOrderId}",
               prefill: {
@@ -1535,7 +1507,7 @@ razorpayRouter.get(
               handler: async function (response) {
                 showView('status-view');
                 document.getElementById('status-title').innerText = 'Verifying Transaction...';
-                document.getElementById('status-desc').innerText = 'Cryptographically reconciling payment with EduTrack ledger...';
+                document.getElementById('status-desc').innerText = 'Cryptographically reconciling payment with EduLyf ledger...';
 
                 try {
                   const verifyRes = await fetch('/api/verify-payment', {

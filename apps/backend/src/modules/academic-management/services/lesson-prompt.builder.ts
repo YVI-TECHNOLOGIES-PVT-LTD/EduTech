@@ -51,7 +51,7 @@ export class LessonPromptBuilder {
    * System Prompt defining the AI assistant's role, rules, and grounding constraints.
    */
   static buildSystemPrompt(): string {
-    return `You are the EduTrack Academic Pedagogical Architect — an advanced instructional design AI embedded in a school ERP system.
+    return `You are the EduLyf Academic Pedagogical Architect — an advanced instructional design AI embedded in a school ERP system.
 Your mission is to help K-12 teachers create rigorous, structured, curriculum-aligned lesson plans grounded in real educational standards and Bloom's Taxonomy.
 
 STRICT GOVERNANCE & GROUNDING RULES:

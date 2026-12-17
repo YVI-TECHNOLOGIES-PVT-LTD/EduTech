@@ -36,6 +36,8 @@ import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { toast } from 'sonner';
 import { admissionApi } from '../../admission.api';
+import { ParentOnboardingFormCard } from '../../components/ParentOnboardingFormCard';
+import { RazorpayCheckout } from '@/components/RazorpayCheckout';
 import { useDispatch } from 'react-redux';
 import { apiSlice } from '@/app/store/apiSlice';
 
@@ -92,13 +94,31 @@ export function ParentAdmissionStatusPage() {
   });
 
   const [isAcceptingOffer, setIsAcceptingOffer] = React.useState(false);
+  const [workflowState, setWorkflowState] = React.useState<any>(null);
   const dispatch = useDispatch();
+
+  const loadWorkflow = React.useCallback(async () => {
+    if (!activeApplicationId) return;
+    try {
+      const res: any = await admissionApi.getOnboardingWorkflow(activeApplicationId);
+      setWorkflowState(res?.data || res);
+    } catch {
+      // Non-fatal fallback
+    }
+  }, [activeApplicationId]);
+
+  React.useEffect(() => {
+    loadWorkflow();
+  }, [loadWorkflow]);
 
   const handleAcceptOffer = async () => {
     if (!activeApplicationId) return;
     setIsAcceptingOffer(true);
     try {
-      const res: any = await admissionApi.acceptOffer({ application_id: activeApplicationId });
+      await admissionApi.respondToOffer(activeApplicationId, {
+        response: 'accepted',
+        remarks: 'Accepted via Parent Portal',
+      });
       dispatch(
         apiSlice.util.invalidateTags([
           'ParentPortal',
@@ -106,21 +126,32 @@ export function ParentAdmissionStatusPage() {
           'Student',
           'Parent',
           'Enrollment',
+          'FeePayment',
         ]),
       );
-      if (res?.enrolled) {
-        toast.success(
-          'Congratulations! Admission offer accepted. Student enrollment is finalized.',
-        );
-      } else {
-        toast.success(
-          res?.message ||
-            'Admission offer accepted. Please settle admission fee to finalize enrollment.',
-        );
-      }
-      await Promise.all([refetchApps(), refetchDecision(), refetchFee()]);
+      toast.success(
+        'Admission offer accepted! Please complete the First-Term Fee Payment via Razorpay below to unlock student registration.',
+      );
+      await Promise.all([refetchApps(), refetchDecision(), refetchFee(), loadWorkflow()]);
     } catch (err: any) {
       toast.error(err?.response?.data?.error || err?.message || 'Failed to accept admission offer');
+    } finally {
+      setIsAcceptingOffer(false);
+    }
+  };
+
+  const handleDeclineOffer = async () => {
+    if (!activeApplicationId) return;
+    setIsAcceptingOffer(true);
+    try {
+      await admissionApi.respondToOffer(activeApplicationId, {
+        response: 'declined',
+        remarks: 'Declined via Parent Portal',
+      });
+      toast.info('Admission offer declined.');
+      await Promise.all([refetchApps(), refetchDecision(), loadWorkflow()]);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || err?.message || 'Failed to decline offer');
     } finally {
       setIsAcceptingOffer(false);
     }
@@ -237,10 +268,15 @@ export function ParentAdmissionStatusPage() {
     decisionStatus === 'approved' || rawStatus === 'approved' || rawStatus === 'enrolled';
   const isWaitlisted = decisionStatus === 'waitlisted' || rawStatus === 'waitlisted';
   const isRejected = decisionStatus === 'rejected' || rawStatus === 'rejected';
-  const isEnrolled =
-    rawStatus === 'enrolled' ||
-    (activeApplication as any)?.is_enrolled ||
-    !!(activeApplication as any)?.students;
+  const hasConfirmedStudentRecord = Boolean(
+    (activeApplication as any)?.students?.admission_no &&
+    !String((activeApplication as any).students.admission_no).startsWith('PROV-'),
+  );
+  const isEnrolled = workflowState
+    ? Boolean(workflowState.student_enrolled)
+    : rawStatus === 'enrolled' ||
+      Boolean((activeApplication as any)?.is_enrolled) ||
+      hasConfirmedStudentRecord;
 
   const isFeePaid =
     currentFee?.payment_status === 'paid' ||
@@ -376,8 +412,7 @@ export function ParentAdmissionStatusPage() {
                   Official Student Enrollment Cleared
                 </h4>
                 <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
-                  Welcome to EduTrack ERP! Student records and academic seat provisioning are
-                  active.
+                  Welcome to EduLyf ERP! Student records and academic seat provisioning are active.
                 </p>
               </div>
             </div>
@@ -543,40 +578,212 @@ export function ParentAdmissionStatusPage() {
                 </div>
               ) : isApproved ? (
                 <div className="mt-2 p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 space-y-3">
-                  <div className="flex items-center space-x-2 text-emerald-700 dark:text-emerald-300 font-bold text-xs">
-                    <Award className="w-4 h-4" />
-                    <span>CONGRATULATIONS — ADMISSION OFFER ISSUED</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center space-x-2 text-emerald-700 dark:text-emerald-300 font-bold text-xs">
+                      <Award className="w-4 h-4" />
+                      <span>
+                        {workflowState?.offer
+                          ? `OFFER LETTER ${workflowState.offer.offer_number}`
+                          : 'ADMISSION APPROVED — AWAITING OFFER RELEASE'}
+                      </span>
+                    </div>
+                    {workflowState?.offer && (
+                      <Badge variant="outline" className="text-[10px]">
+                        Parent Response: {workflowState.offer.parent_response}
+                      </Badge>
+                    )}
                   </div>
                   <p className="text-xs text-muted-foreground">
                     The admissions committee has approved admission for {studentName} in{' '}
                     {gradeApplied}.
                   </p>
-                  {currentDecision?.offer_expiry_date && (
+                  {workflowState?.fee_breakdown && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs pt-1">
+                      <div className="p-2 rounded bg-white/80 dark:bg-background/60">
+                        <span className="block text-[10px] text-muted-foreground">
+                          Original Q1 Fee
+                        </span>
+                        <span className="font-bold">
+                          ₹
+                          {Number(workflowState.fee_breakdown.original_q1_fee).toLocaleString(
+                            'en-IN',
+                          )}
+                        </span>
+                      </div>
+                      <div className="p-2 rounded bg-white/80 dark:bg-background/60">
+                        <span className="block text-[10px] text-muted-foreground">Scholarship</span>
+                        <span className="font-bold text-emerald-700">
+                          -₹
+                          {Number(
+                            workflowState.fee_breakdown.approved_scholarship_amount,
+                          ).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <div className="p-2 rounded bg-white/80 dark:bg-background/60">
+                        <span className="block text-[10px] text-muted-foreground">Concession</span>
+                        <span className="font-bold text-emerald-700">
+                          -₹
+                          {Number(
+                            workflowState.fee_breakdown.approved_concession_amount,
+                          ).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <div className="p-2 rounded bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200">
+                        <span className="block text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
+                          Final Q1 Payable
+                        </span>
+                        <span className="font-black text-indigo-700 dark:text-indigo-200">
+                          ₹
+                          {Number(workflowState.fee_breakdown.final_q1_payable).toLocaleString(
+                            'en-IN',
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                  {(workflowState?.offer?.offer_expiry_date ||
+                    currentDecision?.offer_expiry_date) && (
                     <p className="text-[11px] font-bold text-amber-700 dark:text-amber-400">
                       Offer valid until:{' '}
-                      {new Date(currentDecision.offer_expiry_date).toLocaleDateString()}
+                      {new Date(
+                        workflowState?.offer?.offer_expiry_date ||
+                          currentDecision.offer_expiry_date,
+                      ).toLocaleDateString()}
                     </p>
                   )}
-                  <div className="pt-1 flex flex-col sm:flex-row items-start sm:items-center gap-2.5">
-                    <Button
-                      size="sm"
-                      disabled={isAcceptingOffer}
-                      onClick={handleAcceptOffer}
-                      className="font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
-                    >
-                      {isAcceptingOffer ? (
-                        <>
-                          <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                          <span>Finalizing Enrollment...</span>
-                        </>
+
+                  {!workflowState?.offer && workflowState?.fee_config_error && (
+                    <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 text-amber-800 dark:text-amber-300 text-xs">
+                      <strong>Fee Configuration Pending:</strong> {workflowState.fee_config_error}
+                    </div>
+                  )}
+
+                  {workflowState?.offer && workflowState.offer.parent_response === 'pending' && (
+                    <div className="pt-1 flex flex-wrap items-center gap-2.5">
+                      <Button
+                        size="sm"
+                        disabled={isAcceptingOffer}
+                        onClick={handleAcceptOffer}
+                        className="font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                        <span>Accept Offer (Proceed to Q1 Payment)</span>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={isAcceptingOffer}
+                        onClick={handleDeclineOffer}
+                        className="font-bold text-xs text-rose-600 border-rose-200 hover:bg-rose-50"
+                      >
+                        <span>Decline Offer</span>
+                      </Button>
+                    </div>
+                  )}
+
+                  {workflowState?.offer?.parent_response === 'accepted' && (
+                    <div className="mt-2 p-3.5 rounded-xl bg-white dark:bg-background border border-indigo-200 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 font-black text-[10px] uppercase">
+                            FINANCE + RAZORPAY
+                          </span>
+                          {workflowState?.confirmation_status && (
+                            <span className="text-xs font-mono font-bold">
+                              Enrollment: {workflowState.confirmation_status.toUpperCase()}
+                            </span>
+                          )}
+                        </div>
+                        <Badge
+                          className={
+                            workflowState?.razorpay_payment_verified
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-amber-600 text-white'
+                          }
+                        >
+                          {workflowState?.razorpay_payment_verified
+                            ? 'PAYMENT VERIFIED'
+                            : 'PAYMENT PENDING'}
+                        </Badge>
+                      </div>
+
+                      {!workflowState?.razorpay_payment_verified ? (
+                        workflowState?.student?.student_id &&
+                        workflowState?.first_term_due_ids?.length > 0 ? (
+                          <RazorpayCheckout
+                            useParentFeesApi
+                            studentId={workflowState.student.student_id}
+                            dueIds={workflowState.first_term_due_ids}
+                            amountInRupees={Number(
+                              workflowState?.finance_payment?.fee_assigned
+                                ? (workflowState.finance_payment.remaining_payable_amount ?? 0)
+                                : (workflowState?.fee_breakdown?.final_q1_payable ?? 0),
+                            )}
+                            description={`First-Term Tuition Fee (${workflowState?.offer?.offer_number || appNumber})`}
+                            notes={{
+                              application_id: activeApplicationId || '',
+                              enrollment_id: workflowState?.enrollment_id || '',
+                            }}
+                            prefill={{
+                              name:
+                                (activeApplication as any)?.leads?.contact_name ||
+                                studentName ||
+                                undefined,
+                              email: (activeApplication as any)?.leads?.contact_email || undefined,
+                              contact:
+                                (activeApplication as any)?.leads?.contact_phone || undefined,
+                            }}
+                            buttonText={`Pay First-Term Fee via Razorpay (₹${Number(
+                              workflowState?.finance_payment?.fee_assigned
+                                ? (workflowState.finance_payment.remaining_payable_amount ?? 0)
+                                : (workflowState?.fee_breakdown?.final_q1_payable ?? 0),
+                            ).toLocaleString('en-IN')})`}
+                            onSuccess={async () => {
+                              dispatch(
+                                apiSlice.util.invalidateTags([
+                                  'ParentPortal',
+                                  'Application',
+                                  'Student',
+                                  'Parent',
+                                  'Enrollment',
+                                  'FeePayment',
+                                ]),
+                              );
+                              toast.success(
+                                'First-Term Fee Payment Verified – Complete Student Onboarding below!',
+                              );
+                              await Promise.all([refetchApps(), loadWorkflow()]);
+                            }}
+                          />
+                        ) : (
+                          <div className="flex items-center justify-between gap-2 text-xs text-amber-700">
+                            <span>
+                              {workflowState?.fee_config_error
+                                ? `Unable to initialize First-Term fee dues: ${workflowState.fee_config_error}`
+                                : 'Provisional enrollment and Finance fee assignment are being initialized.'}
+                            </span>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={loadWorkflow}
+                              className="text-xs font-bold shrink-0"
+                            >
+                              Refresh
+                            </Button>
+                          </div>
+                        )
                       ) : (
-                        <>
-                          <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-                          <span>Accept Offer &amp; Finalize Enrollment</span>
-                        </>
+                        <div className="text-xs text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1.5">
+                          <ShieldCheck className="w-4 h-4 shrink-0" />
+                          <span>
+                            {workflowState?.student_enrolled
+                              ? `First-Term Payment Verified & Final Registration Completed (Admission No: ${workflowState?.student?.admission_no}).`
+                              : 'First-Term Fee Payment Verified – Complete Student Onboarding below.'}
+                          </span>
+                        </div>
                       )}
-                    </Button>
-                  </div>
+                    </div>
+                  )}
                 </div>
               ) : isWaitlisted ? (
                 <p className="text-xs text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
@@ -601,6 +808,17 @@ export function ParentAdmissionStatusPage() {
             </div>
           </div>
         </div>
+
+        {/* Onboarding Form & Final Enrollment (shown automatically once Razorpay Q1 payment is verified) */}
+        {activeApplicationId && workflowState?.razorpay_payment_verified && (
+          <ParentOnboardingFormCard
+            applicationId={activeApplicationId}
+            onEnrollmentCompleted={() => {
+              loadWorkflow();
+              refetchApps();
+            }}
+          />
+        )}
 
         {/* Quick Action Navigation */}
         <div className="flex flex-col sm:flex-row items-center justify-end gap-3 pt-4 border-t border-border/60">
@@ -630,7 +848,7 @@ export function ParentAdmissionStatusPage() {
             <span>View Full Details</span>
             <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
           </Button>
-          {isApproved && !isEnrolled && (
+          {isApproved && !isEnrolled && workflowState?.offer?.parent_response === 'pending' && (
             <Button
               size="sm"
               disabled={isAcceptingOffer}
@@ -638,7 +856,7 @@ export function ParentAdmissionStatusPage() {
               className="w-full sm:w-auto font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
             >
               <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-              <span>Accept Offer &amp; Enroll</span>
+              <span>Accept Offer</span>
             </Button>
           )}
           {isEnrolled && (

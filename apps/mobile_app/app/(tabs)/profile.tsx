@@ -88,7 +88,7 @@ export default function ProfileScreen() {
 
       {/* Logout Button */}
       <View className="my-4">
-        <Button title="Sign Out of EduLyfe" variant="danger" size="lg" onPress={handleLogout} />
+        <Button title="Sign Out of EduLyf" variant="danger" size="lg" onPress={handleLogout} />
       </View>
     </ScreenWrapper>
   );

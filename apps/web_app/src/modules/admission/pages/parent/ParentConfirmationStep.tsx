@@ -120,7 +120,7 @@ export const ParentConfirmationStep: React.FC<ParentConfirmationStepProps> = ({ 
         </div>
         <div className="flex items-center gap-1.5">
           <Mail className="w-3.5 h-3.5 text-gray-400" />
-          <span>ADMISSIONS@EDUTRACK3.IN</span>
+          <span>ADMISSIONS@EDULYF.IN</span>
         </div>
       </div>
     </div>

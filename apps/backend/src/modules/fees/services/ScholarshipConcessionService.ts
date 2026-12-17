@@ -1,6 +1,9 @@
 import prisma from '../../../lib/prismaClient';
 import { toSafeUuid } from './FeeStructureManagerService';
-import { ScholarshipRepository, ListConcessionsFilter } from '../repositories/ScholarshipRepository';
+import {
+  ScholarshipRepository,
+  ListConcessionsFilter,
+} from '../repositories/ScholarshipRepository';
 import { FinanceNotificationService } from './FinanceNotificationService';
 import { FinanceEventType } from '../events/finance.events';
 import { logger } from '../../../utils/logger';
@@ -33,7 +36,8 @@ export class ScholarshipConcessionService {
       code: 'MERIT',
       type: 'merit' as const,
       name: 'Academic Merit Scholarship',
-      description: 'Awarded to students demonstrating superior academic distinction and top percentile rankings.',
+      description:
+        'Awarded to students demonstrating superior academic distinction and top percentile rankings.',
       default_percentage: 25.0,
       scope: 'academic_year' as const,
       min_percentage: 5.0,
@@ -47,13 +51,15 @@ export class ScholarshipConcessionService {
       code: 'SPORTS',
       type: 'sports' as const,
       name: 'Athletic & Sports Excellence Award',
-      description: 'Support for state, national, or inter-school level sports achievers and athletes.',
+      description:
+        'Support for state, national, or inter-school level sports achievers and athletes.',
       default_percentage: 20.0,
       scope: 'academic_year' as const,
       min_percentage: 5.0,
       max_percentage: 50.0,
       status: 'active',
-      eligibility_criteria: 'Verified participation or medal at recognized district/state/national tournament.',
+      eligibility_criteria:
+        'Verified participation or medal at recognized district/state/national tournament.',
       required_documents: ['Sports Association Certificate', 'Coach Endorsement Letter'],
     },
     {
@@ -61,7 +67,8 @@ export class ScholarshipConcessionService {
       code: 'NEED',
       type: 'need_based' as const,
       name: 'Financial Hardship Concession',
-      description: 'Financial aid grant assisting enrolled families experiencing acute economic difficulty or distress.',
+      description:
+        'Financial aid grant assisting enrolled families experiencing acute economic difficulty or distress.',
       default_percentage: 30.0,
       scope: 'installment' as const,
       min_percentage: 10.0,
@@ -75,13 +82,15 @@ export class ScholarshipConcessionService {
       code: 'GOVT',
       type: 'government' as const,
       name: 'Government Sponsored Welfare Quota',
-      description: 'Statutory concession granted under state educational welfare schemes and affirmative mandates.',
+      description:
+        'Statutory concession granted under state educational welfare schemes and affirmative mandates.',
       default_percentage: 50.0,
       scope: 'academic_year' as const,
       min_percentage: 25.0,
       max_percentage: 100.0,
       status: 'active',
-      eligibility_criteria: 'Eligible domicile under recognized government quota or scholarship welfare department.',
+      eligibility_criteria:
+        'Eligible domicile under recognized government quota or scholarship welfare department.',
       required_documents: ['Government Scheme Sanction Letter', 'Domicile / Category Certificate'],
     },
     {
@@ -89,13 +98,15 @@ export class ScholarshipConcessionService {
       code: 'SIBLING',
       type: 'management' as const,
       name: 'Sibling Fee Concession',
-      description: 'Institutional discount granted to families with multiple concurrent enrollments in the school.',
+      description:
+        'Institutional discount granted to families with multiple concurrent enrollments in the school.',
       default_percentage: 10.0,
       scope: 'academic_year' as const,
       min_percentage: 5.0,
       max_percentage: 25.0,
       status: 'active',
-      eligibility_criteria: 'Active sibling currently enrolled and attending within the same academic year.',
+      eligibility_criteria:
+        'Active sibling currently enrolled and attending within the same academic year.',
       required_documents: ['Sibling Enrollment ID Verification'],
     },
     {
@@ -103,13 +114,15 @@ export class ScholarshipConcessionService {
       code: 'STAFF_CHILD',
       type: 'management' as const,
       name: 'Staff Dependent Educational Concession',
-      description: 'Staff benefit policy granting tuition reduction for children of full-time faculty and operational staff.',
+      description:
+        'Staff benefit policy granting tuition reduction for children of full-time faculty and operational staff.',
       default_percentage: 50.0,
       scope: 'academic_year' as const,
       min_percentage: 20.0,
       max_percentage: 100.0,
       status: 'active',
-      eligibility_criteria: 'Parent must be an active, verified employee of the school organization.',
+      eligibility_criteria:
+        'Parent must be an active, verified employee of the school organization.',
       required_documents: ['Employee ID Verification', 'HR Benefit Approval'],
     },
     {
@@ -117,13 +130,15 @@ export class ScholarshipConcessionService {
       code: 'MGMT_SPECIAL',
       type: 'management' as const,
       name: 'Management Discretionary Concession',
-      description: 'Special concession granted on individual merits approved by the Board or Head of Institute.',
+      description:
+        'Special concession granted on individual merits approved by the Board or Head of Institute.',
       default_percentage: 15.0,
       scope: 'academic_year' as const,
       min_percentage: 5.0,
       max_percentage: 100.0,
       status: 'active',
-      eligibility_criteria: 'Discretionary recommendation approved by the Governing Council or Principal.',
+      eligibility_criteria:
+        'Discretionary recommendation approved by the Governing Council or Principal.',
       required_documents: ['Principal Recommendation Letter'],
     },
   ];
@@ -136,7 +151,10 @@ export class ScholarshipConcessionService {
     const safeOrgId = toSafeUuid(orgId) || orgId;
     const safeYearId = toSafeUuid(academicYearId);
 
-    const metrics = await ScholarshipRepository.getScholarshipMetrics(safeOrgId, safeYearId || undefined);
+    const metrics = await ScholarshipRepository.getScholarshipMetrics(
+      safeOrgId,
+      safeYearId || undefined,
+    );
 
     return {
       active_programs_count: this.STANDARD_PROGRAMS.length,
@@ -187,7 +205,7 @@ export class ScholarshipConcessionService {
     query?: string,
     academicYearId?: string,
     page: number = 1,
-    limit: number = 10
+    limit: number = 10,
   ) {
     if (!orgId) throw new Error('Tenant organization ID is required');
     const safeOrgId = toSafeUuid(orgId) || orgId;
@@ -237,7 +255,7 @@ export class ScholarshipConcessionService {
                sc.status
         FROM scholarship_concessions sc
         WHERE sc.student_id IN (${placeholders})`,
-        ...studentIds
+        ...studentIds,
       );
     }
 
@@ -311,7 +329,7 @@ export class ScholarshipConcessionService {
   public static async recommendConcession(
     orgId: string,
     userId: string,
-    payload: RecommendConcessionInput
+    payload: RecommendConcessionInput,
   ) {
     if (!orgId) throw new Error('Tenant organization ID is required');
     if (!userId) throw new Error('Recommending user ID is required');
@@ -381,7 +399,9 @@ export class ScholarshipConcessionService {
     });
 
     if (!student) {
-      const err: any = new Error('Student not found or does not belong to authorized tenant organization');
+      const err: any = new Error(
+        'Student not found or does not belong to authorized tenant organization',
+      );
       err.statusCode = 404;
       throw err;
     }
@@ -395,7 +415,9 @@ export class ScholarshipConcessionService {
     });
 
     if (!year) {
-      const err: any = new Error('Academic year not found or does not belong to authorized tenant organization');
+      const err: any = new Error(
+        'Academic year not found or does not belong to authorized tenant organization',
+      );
       err.statusCode = 404;
       throw err;
     }
@@ -412,7 +434,9 @@ export class ScholarshipConcessionService {
     `;
 
     if (existing.length > 0) {
-      const err: any = new Error(`An active concession '${payload.concessionName.trim()}' already exists for this student with status '${existing[0].status}'.`);
+      const err: any = new Error(
+        `An active concession '${payload.concessionName.trim()}' already exists for this student with status '${existing[0].status}'.`,
+      );
       err.statusCode = 409;
       throw err;
     }
@@ -443,7 +467,7 @@ export class ScholarshipConcessionService {
       idempotencyKey: `conc_sub_${created.scholarship_concession_id}`,
       studentId: safeStudentId,
       studentName: `${student.first_name} ${student.last_name || ''}`.trim(),
-      admissionNo: student.admission_no,
+      admissionNo: student.admission_no || undefined,
       concessionName: payload.concessionName.trim(),
       concessionPercentage: pct,
       performedBy: safeUserId || undefined,
@@ -461,7 +485,7 @@ export class ScholarshipConcessionService {
     orgId: string,
     userId: string,
     concessionId: string,
-    payload: ReviewConcessionInput
+    payload: ReviewConcessionInput,
   ) {
     if (!orgId) throw new Error('Tenant organization ID is required');
     if (!userId) throw new Error('Reviewing user ID is required');
@@ -492,15 +516,18 @@ export class ScholarshipConcessionService {
 
     // Self-approval policy check: Separation of duties
     if (safeUserId && current.recommended_by === safeUserId) {
-      const err: any = new Error('Separation of duties violation: Recommenders cannot approve their own scholarship awards');
+      const err: any = new Error(
+        'Separation of duties violation: Recommenders cannot approve their own scholarship awards',
+      );
       err.statusCode = 403;
       throw err;
     }
 
     if (payload.action === 'approved') {
-      const apprPct = payload.approvedPercentage !== undefined && payload.approvedPercentage !== null
-        ? Number(payload.approvedPercentage)
-        : Number(current.concession_percentage);
+      const apprPct =
+        payload.approvedPercentage !== undefined && payload.approvedPercentage !== null
+          ? Number(payload.approvedPercentage)
+          : Number(current.concession_percentage);
       if (isNaN(apprPct) || apprPct <= 0 || apprPct > 100) {
         const err: any = new Error('Approved percentage must be between 0.01 and 100.00%');
         err.statusCode = 400;
@@ -515,9 +542,10 @@ export class ScholarshipConcessionService {
       actionBy: safeUserId || '00000000-0000-0000-0000-000000000000',
     });
 
-    const eventType = payload.action === 'approved'
-      ? FinanceEventType.CONCESSION_APPROVED
-      : FinanceEventType.CONCESSION_REJECTED;
+    const eventType =
+      payload.action === 'approved'
+        ? FinanceEventType.CONCESSION_APPROVED
+        : FinanceEventType.CONCESSION_REJECTED;
 
     FinanceNotificationService.publishEvent({
       eventType,
@@ -544,11 +572,7 @@ export class ScholarshipConcessionService {
   /**
    * Apply an approved concession to a student's ledger dues atomically.
    */
-  public static async applyConcession(
-    orgId: string,
-    userId: string,
-    concessionId: string
-  ) {
+  public static async applyConcession(orgId: string, userId: string, concessionId: string) {
     if (!orgId) throw new Error('Tenant organization ID is required');
     if (!userId) throw new Error('Applying user ID is required');
 
@@ -567,7 +591,7 @@ export class ScholarshipConcessionService {
         safeConcId,
         safeUserId || '00000000-0000-0000-0000-000000000000',
         safeOrgId,
-        tx
+        tx,
       );
     });
 

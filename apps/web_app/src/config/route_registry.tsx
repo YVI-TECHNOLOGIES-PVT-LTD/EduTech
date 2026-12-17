@@ -72,6 +72,11 @@ const BulkOperations = React.lazy(() =>
     default: m.BulkOperations,
   })),
 );
+const AccountDeletionRequestsPage = React.lazy(() =>
+  import('../modules/admin/pages/AccountDeletionRequestsPage').then((m) => ({
+    default: m.AccountDeletionRequestsPage,
+  })),
+);
 const ExecutiveOverview = React.lazy(() =>
   import('../modules/common/executive/ExecutiveOverview').then((m) => ({
     default: m.ExecutiveOverview,
@@ -663,6 +668,13 @@ export const ROUTE_REGISTRY: RouteConfig[] = [
     guardType: 'admin',
   },
   {
+    path: 'admin/account-deletion',
+    element: <AccountDeletionRequestsPage />,
+    layout: 'dashboard',
+    permission: 'admin.dashboard.view',
+    guardType: 'admin',
+  },
+  {
     path: 'super-admin/dashboard',
     element: <SuperAdminDashboard />,
     layout: 'dashboard',
@@ -1228,13 +1240,6 @@ export const ROUTE_REGISTRY: RouteConfig[] = [
     element: <AdmissionDecisionPage />,
     layout: 'admission_workspace',
     permissions: ['admission.review', 'admission.approve', 'admission.enrol', 'admission.view_all'],
-    guardType: 'front_office',
-  },
-  {
-    path: 'admissions/reports',
-    element: <WorkspaceDashboard />,
-    layout: 'admission_workspace',
-    permission: 'admission.review',
     guardType: 'front_office',
   },
   {

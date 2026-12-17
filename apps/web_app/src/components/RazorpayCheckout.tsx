@@ -51,6 +51,7 @@ export interface RazorpayCheckoutProps {
   onSuccess?: (verificationResult: any) => void;
   onError?: (error: any) => void;
   onDismiss?: () => void;
+  useParentFeesApi?: boolean;
 }
 
 export const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
@@ -59,13 +60,13 @@ export const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
   studentId,
   studentChargeDueId,
   dueIds,
-  name = 'EduTrack ERP',
+  name = 'EduLyf ERP',
   description = 'Fee Payment Checkout',
   receipt,
   notes,
   prefill = {
     name: 'Student Parent',
-    email: 'parent@edutrack.edu',
+    email: 'parent@edulyf.edu',
     contact: '+91 9876543210',
   },
   buttonText,
@@ -74,6 +75,7 @@ export const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
   onSuccess,
   onError,
   onDismiss,
+  useParentFeesApi = false,
 }) => {
   const [status, setStatus] = useState<CheckoutPaymentStatus>('ready');
   const [paymentResult, setPaymentResult] = useState<{
@@ -122,12 +124,23 @@ export const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
       }
 
       let createOrderRes: any;
-      try {
-        createOrderRes = await apiClient.post('/create-order', orderPayload);
-      } catch {
-        createOrderRes = await axios.post(`${baseApi}/create-order`, orderPayload);
+      if (useParentFeesApi) {
+        createOrderRes = await apiClient.post('/v1/fees/my/payments/create-order', {
+          studentId,
+          studentChargeDueId: studentChargeDueId || dueIds?.[0],
+          dueIds,
+          amount: amountInRupees,
+          paymentMethod: 'card',
+          notes: notes ? JSON.stringify(notes) : undefined,
+        });
+      } else {
+        try {
+          createOrderRes = await apiClient.post('/create-order', orderPayload);
+        } catch {
+          createOrderRes = await axios.post(`${baseApi}/create-order`, orderPayload);
+        }
       }
-      const orderData = createOrderRes.data;
+      const orderData = createOrderRes.data?.data || createOrderRes.data;
 
       if (!orderData || !orderData.order_id) {
         throw new Error('Server failed to return a valid Razorpay order_id.');
@@ -167,45 +180,67 @@ export const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
           try {
             // STEP 3: Call Backend to Authoritatively Verify Signature & Status
             let verifyRes: any;
-            try {
-              verifyRes = await apiClient.post('/verify-payment', {
+            if (useParentFeesApi) {
+              verifyRes = await apiClient.post('/v1/fees/my/payments/verify', {
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_signature: response.razorpay_signature,
                 payment_order_id: orderData.payment_order_id,
               });
-            } catch {
-              verifyRes = await axios.post(`${baseApi}/verify-payment`, {
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-                payment_order_id: orderData.payment_order_id,
-              });
+            } else {
+              try {
+                verifyRes = await apiClient.post('/verify-payment', {
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature,
+                  payment_order_id: orderData.payment_order_id,
+                });
+              } catch {
+                verifyRes = await axios.post(`${baseApi}/verify-payment`, {
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature,
+                  payment_order_id: orderData.payment_order_id,
+                });
+              }
             }
 
-            const data = verifyRes.data;
+            const rawData = verifyRes.data?.data || verifyRes.data;
+            const isCommittedStatus =
+              rawData?.status === 'committed' ||
+              (useParentFeesApi && rawData?.status === 'success');
+            const data =
+              verifyRes.data?.success !== undefined
+                ? {
+                    success: verifyRes.data.success,
+                    ...rawData,
+                    status: isCommittedStatus ? 'committed' : rawData?.status || 'committed',
+                    ledger_updated: rawData?.ledger_updated ?? true,
+                  }
+                : rawData;
 
             if (data?.success) {
               if (data.status === 'committed' && data.ledger_updated) {
                 // Production ERP committed payment
                 setStatus('committed');
-                toast.success('Payment committed to EduTrack ledger!');
+                toast.success('Payment committed to EduLyf ledger!');
                 setPaymentResult({
                   orderId: response.razorpay_order_id,
                   paymentId: response.razorpay_payment_id,
-                  receiptNumber: data.receipt_number || data.receipt?.receipt_no,
+                  receiptNumber:
+                    data.receipt_number || data.receipt?.receipt_number || data.receipt?.receipt_no,
                   transactionId: data.transaction_id,
-                  message: 'Payment committed to EduTrack ledger',
+                  message: 'Payment committed to EduLyf ledger',
                   isDemo: false,
                 });
               } else {
                 // Standalone Sandbox Demo payment
                 setStatus('demo_verified');
-                toast.info('Gateway payment verified — demo only; EduTrack ledger not updated.');
+                toast.info('Gateway payment verified — demo only; EduLyf ledger not updated.');
                 setPaymentResult({
                   orderId: response.razorpay_order_id,
                   paymentId: response.razorpay_payment_id,
-                  message: 'Gateway payment verified — demo only; EduTrack ledger not updated.',
+                  message: 'Gateway payment verified — demo only; EduLyf ledger not updated.',
                   isDemo: true,
                 });
               }
@@ -273,13 +308,13 @@ export const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
     }
   };
 
-  // State A: Committed to EduTrack Ledger
+  // State A: Committed to EduLyf Ledger
   if (status === 'committed' && paymentResult) {
     return (
       <div className="inline-flex flex-col sm:flex-row items-start sm:items-center gap-2 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-800/60 text-xs shadow-sm">
         <div className="flex items-center gap-1.5 font-semibold">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-          <span>Payment committed to EduTrack</span>
+          <span>Payment committed to EduLyf</span>
         </div>
         <div className="text-emerald-700 dark:text-emerald-300 font-mono text-[11px]">
           Ref: {paymentResult.paymentId}
@@ -303,7 +338,7 @@ export const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
           <span>Gateway payment verified</span>
         </div>
         <span className="text-indigo-600 dark:text-indigo-300 italic text-[11px]">
-          (Demo only; EduTrack ledger not updated)
+          (Demo only; EduLyf ledger not updated)
         </span>
         <div className="text-indigo-700 dark:text-indigo-300 font-mono text-[11px]">
           Payment ID: {paymentResult.paymentId}

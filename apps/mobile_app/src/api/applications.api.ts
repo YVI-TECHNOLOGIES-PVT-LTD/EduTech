@@ -62,8 +62,15 @@ export const applicationsApi = {
   /**
    * Create New Application: POST /v1/applications
    */
-  async create(payload: CreateApplicationRequest): Promise<AdmissionApplication> {
-    const res = await apiClient.post<any>(ENDPOINTS.APPLICATIONS.CREATE, payload);
+  async create(
+    payload: CreateApplicationRequest,
+    idempotencyKey?: string,
+  ): Promise<AdmissionApplication> {
+    const res = await apiClient.post<any>(
+      ENDPOINTS.APPLICATIONS.CREATE,
+      payload,
+      idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined,
+    );
     return res?.application || res?.data || res;
   },
 
@@ -73,8 +80,13 @@ export const applicationsApi = {
   async updateStatus(
     id: string,
     payload: UpdateApplicationStatusRequest,
+    idempotencyKey?: string,
   ): Promise<AdmissionApplication> {
-    const res = await apiClient.patch<any>(ENDPOINTS.APPLICATIONS.UPDATE_STATUS(id), payload);
+    const res = await apiClient.patch<any>(
+      ENDPOINTS.APPLICATIONS.UPDATE_STATUS(id),
+      payload,
+      idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined,
+    );
     return res?.application || res?.data || res;
   },
 };

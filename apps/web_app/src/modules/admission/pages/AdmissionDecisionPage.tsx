@@ -42,7 +42,13 @@ export function AdmissionDecisionPage() {
 
   // Search & Filter States
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>(urlStatus);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearchTerm(searchTerm), 300);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
 
   // Sync with searchParams
   useEffect(() => {
@@ -64,7 +70,7 @@ export function AdmissionDecisionPage() {
     data: approvedApps = [],
     isLoading: isApprovedLoading,
     refetch: refetchApproved,
-  } = useGetApprovedApplicationsQuery({ search: searchTerm });
+  } = useGetApprovedApplicationsQuery({ search: debouncedSearchTerm });
 
   const {
     data: allAppsResponse,
@@ -106,6 +112,7 @@ export function AdmissionDecisionPage() {
             ? `${app.leads.student_first_name || ''} ${app.leads.student_last_name || ''}`.trim()
             : 'Applicant');
         const decisionStatus =
+          app.decision?.decision_status ||
           app.admission_decisions?.decision_status ||
           (app.status === 'approved'
             ? 'approved'
@@ -115,8 +122,17 @@ export function AdmissionDecisionPage() {
                 ? 'rejected'
                 : 'pending');
         const paymentStatus =
-          app.admission_fee_payments?.payment_status || app.payment_status || 'pending';
-        const isEnrolled = app.status === 'enrolled' || !!app.students;
+          app.admission_fee_payments?.payment_status ||
+          app.payment?.payment_status ||
+          app.payment_status ||
+          'pending';
+        const isFeePaid =
+          Boolean(app.is_fee_paid) || paymentStatus === 'paid' || paymentStatus === 'waived';
+        const hasConfirmedStudent = Boolean(
+          app.students?.admission_no && !String(app.students.admission_no).startsWith('PROV-'),
+        );
+        const isEnrolled =
+          app.status === 'enrolled' || Boolean(app.is_enrolled) || hasConfirmedStudent;
 
         map.set(appId, {
           ...app,
@@ -126,7 +142,8 @@ export function AdmissionDecisionPage() {
           applicationNumber: app.application_number || app.applicationNumber || 'APP-2026',
           studentName,
           grade: app.grade_applied_for || app.grade_name || 'Grade 1',
-          academicYear: app.academic_years?.year_name || '2026-2027',
+          academicYear:
+            app.academic_years?.year_name || app.academic_year?.academic_year_name || '2026-2027',
           decisionStatus,
           paymentStatus,
           isEnrolled,
@@ -136,7 +153,7 @@ export function AdmissionDecisionPage() {
           offer_expiry_date: app.admission_decisions?.offer_expiry_date,
           waitlist_position: app.admission_decisions?.waitlist_position,
           is_decision_approved: decisionStatus === 'approved' || isEnrolled,
-          is_fee_paid: paymentStatus === 'paid' || paymentStatus === 'waived' || isEnrolled,
+          is_fee_paid: isFeePaid || isEnrolled,
         });
       }
     });
@@ -362,7 +379,12 @@ export function AdmissionDecisionPage() {
                     candidate.decisionStatus === 'approved' || candidate.isEnrolled;
                   const isWaitlisted = candidate.decisionStatus === 'waitlisted';
                   const isRejected = candidate.decisionStatus === 'rejected';
-                  const isFeePaid = candidate.is_fee_paid;
+                  const isFeePaid =
+                    Boolean(candidate.is_fee_paid) ||
+                    candidate.paymentStatus === 'paid' ||
+                    candidate.paymentStatus === 'waived' ||
+                    candidate.payment?.payment_status === 'paid' ||
+                    candidate.payment?.payment_status === 'waived';
                   const canEnroll = isApproved && isFeePaid && !candidate.isEnrolled;
 
                   return (
@@ -514,7 +536,14 @@ export function AdmissionDecisionPage() {
             setSelectedAppForDecision(null);
           }}
           application={selectedAppForDecision}
-          initialDecision={selectedAppForDecision}
+          initialDecision={
+            selectedAppForDecision.decision ||
+            selectedAppForDecision.admission_decisions ||
+            (selectedAppForDecision.decisionStatus &&
+            selectedAppForDecision.decisionStatus !== 'pending'
+              ? selectedAppForDecision
+              : null)
+          }
           onSuccess={async () => {
             toast.success('Decision recorded successfully');
             refreshAll();

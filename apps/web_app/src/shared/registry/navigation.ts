@@ -85,6 +85,7 @@ export const getSidebarNavigation = (): NavSection[] => {
           children: [
             { title: 'Users Directory', path: '/app/users', icon: null },
             { title: 'Role Matrix', path: '/app/roles', icon: null },
+            { title: 'Account Deletion', path: '/app/admin/account-deletion', icon: null },
           ],
         },
         {

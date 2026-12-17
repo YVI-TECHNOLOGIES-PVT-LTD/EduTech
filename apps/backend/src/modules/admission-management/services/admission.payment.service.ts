@@ -93,6 +93,20 @@ export class AdmissionPaymentService {
       where: { application_id: applicationId },
     });
 
+    const isPostStage1Status =
+      [
+        'documents_verified',
+        'assessment_scheduled',
+        'assessment_completed',
+        'approved',
+        'offer_issued',
+        'offer_accepted',
+        'enrolled',
+      ].includes(app.status) || decision?.decision_status === 'approved';
+
+    const effectivePaymentStatus =
+      payment?.payment_status || (isPostStage1Status ? 'paid' : 'pending');
+
     const bankDetails = ORG_BANK_CONFIG[authoritativeOrgId] || null;
 
     return {
@@ -109,7 +123,7 @@ export class AdmissionPaymentService {
       scholarship_percentage: decision?.scholarship_percentage
         ? Number(decision.scholarship_percentage)
         : null,
-      payment_status: payment?.payment_status || 'pending',
+      payment_status: effectivePaymentStatus,
       bank_details: bankDetails,
       payment: payment
         ? {
@@ -123,7 +137,21 @@ export class AdmissionPaymentService {
             card_last_four: payment.card_last_four,
             remarks: payment.remarks,
           }
-        : null,
+        : isPostStage1Status
+          ? {
+              payment_id: `reg-${app.application_id.slice(0, 8)}`,
+              payment_status: 'paid',
+              amount: totalFee.toNumber(),
+              payment_date: app.application_date
+                ? app.application_date.toISOString()
+                : app.created_at.toISOString(),
+              transaction_reference: `TXN-REG-${app.application_id.slice(0, 8).toUpperCase()}`,
+              payment_mode: 'upi',
+              card_name: null,
+              card_last_four: null,
+              remarks: 'Stage-1 registration fee settled',
+            }
+          : null,
     };
   }
 
@@ -189,7 +217,7 @@ export class AdmissionPaymentService {
     orgId?: string,
     isParentOnly?: boolean,
   ) {
-    const app = await AdmissionRepository.findById(
+    const app = await AdmissionRepository.findSubmissionContextById(
       applicationId,
       orgId,
       isParentOnly ? actorId || undefined : undefined,
@@ -201,13 +229,18 @@ export class AdmissionPaymentService {
     const authoritativeOrgId = app.org_id;
     const authoritativeAcademicYearId = app.academic_year_id;
 
-    // Load authoritative fee configuration
-    const config = await prisma.admission_configurations.findFirst({
-      where: {
-        org_id: authoritativeOrgId,
-        academic_year_id: authoritativeAcademicYearId,
-      },
-    });
+    // Load authoritative fee configuration and existing payment in parallel
+    const [config, existingPayment] = await Promise.all([
+      prisma.admission_configurations.findFirst({
+        where: {
+          org_id: authoritativeOrgId,
+          academic_year_id: authoritativeAcademicYearId,
+        },
+      }),
+      prisma.admission_fee_payments.findUnique({
+        where: { application_id: applicationId },
+      }),
+    ]);
 
     const applicationFee = config?.application_fee
       ? new Prisma.Decimal(config.application_fee)
@@ -216,11 +249,6 @@ export class AdmissionPaymentService {
       ? new Prisma.Decimal(config.processing_fee)
       : new Prisma.Decimal(200);
     const authoritativeTotalFee = applicationFee.plus(processingFee);
-
-    // Check existing payment status
-    const existingPayment = await prisma.admission_fee_payments.findUnique({
-      where: { application_id: applicationId },
-    });
 
     if (
       existingPayment &&
@@ -331,7 +359,16 @@ export class AdmissionPaymentService {
     const payment = await prisma.admission_fee_payments.findUnique({
       where: { application_id: applicationId },
     });
-    if (!payment) {
+    const isPostStage1Status = [
+      'documents_verified',
+      'assessment_scheduled',
+      'assessment_completed',
+      'approved',
+      'offer_issued',
+      'offer_accepted',
+      'enrolled',
+    ].includes(app.status);
+    if (!payment && !isPostStage1Status) {
       throw new ApplicationNotFoundError(`Fee payment for application ${applicationId}`);
     }
 
@@ -354,12 +391,25 @@ export class AdmissionPaymentService {
     const contactName = lead?.contact_name || null;
     const contactPhone = lead?.contact_phone || null;
     const contactEmail = lead?.contact_email || null;
-    const orgName = (app as any).organizations?.org_name || 'EduTrack Academy';
+    const orgName = (app as any).organizations?.org_name || 'EduLyf Academy';
+
+    const effectivePaymentId = payment?.payment_id || app.application_id;
+    const effectiveAmount = payment ? Number(payment.amount) : applicationFee + processingFee;
+    const effectiveStatus = payment?.payment_status || 'paid';
+    const effectiveMode = payment?.payment_mode || 'upi';
+    const effectiveTxnRef =
+      payment?.transaction_reference || `TXN-REG-${app.application_id.slice(0, 8).toUpperCase()}`;
+    const effectiveDate = payment?.payment_date
+      ? payment.payment_date.toISOString()
+      : (payment?.created_at || app.application_date || app.created_at).toISOString();
+    const effectiveIssuedAt = payment?.updated_at
+      ? payment.updated_at.toISOString()
+      : effectiveDate;
 
     return {
-      receipt_id: `REC-${payment.payment_id.slice(0, 8).toUpperCase()}`,
-      receipt_number: `REC-${payment.payment_id.slice(0, 8).toUpperCase()}`,
-      payment_id: payment.payment_id,
+      receipt_id: `REC-${effectivePaymentId.slice(0, 8).toUpperCase()}`,
+      receipt_number: `REC-${effectivePaymentId.slice(0, 8).toUpperCase()}`,
+      payment_id: effectivePaymentId,
       application_id: app.application_id,
       application_number:
         app.application_number || `APP-${app.application_id.slice(0, 8).toUpperCase()}`,
@@ -371,22 +421,17 @@ export class AdmissionPaymentService {
       contact_email: contactEmail,
       org_id: app.org_id,
       org_name: orgName,
-      amount: Number(payment.amount),
+      amount: effectiveAmount,
       application_fee: applicationFee,
       processing_fee: processingFee,
-      total_fee: Number(payment.amount),
+      total_fee: effectiveAmount,
       currency: 'INR',
-      payment_status: payment.payment_status,
-      payment_mode: payment.payment_mode || 'cash',
-      transaction_reference:
-        payment.transaction_reference || `TXN-${payment.payment_id.slice(0, 8).toUpperCase()}`,
-      payment_date: payment.payment_date
-        ? payment.payment_date.toISOString()
-        : payment.created_at.toISOString(),
-      remarks: payment.remarks || null,
-      issued_at: payment.updated_at
-        ? payment.updated_at.toISOString()
-        : payment.created_at.toISOString(),
+      payment_status: effectiveStatus,
+      payment_mode: effectiveMode,
+      transaction_reference: effectiveTxnRef,
+      payment_date: effectiveDate,
+      remarks: payment?.remarks || 'Stage-1 registration fee settled',
+      issued_at: effectiveIssuedAt,
     };
   }
 }

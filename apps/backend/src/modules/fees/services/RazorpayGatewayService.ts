@@ -684,115 +684,106 @@ export class RazorpayGatewayService {
               return { alreadyCommitted: true };
             }
 
-            // Concurrency control: Row-level lock on student_charge_dues to serialize concurrent allocations on same fee due
-            if (order.student_charge_due_id) {
-              const lockedDues: any[] = await tx.$queryRaw`
-              SELECT student_charge_due_id, amount_due, status
-              FROM student_charge_dues
-              WHERE student_charge_due_id = ${order.student_charge_due_id}::uuid
-              FOR UPDATE;
-            `;
-              if (lockedDues.length > 0) {
-                const dueRow = lockedDues[0];
-                const dueAmount = Number(dueRow.amount_due);
+            // Concurrency control: Row-level lock on student_charge_dues to serialize concurrent allocations (single or multi-due)
+            const storedDueIds = PaymentRepository.extractStoredDueIds(order, localTx);
+            const planResult = await PaymentRepository.planMultiDueAllocations(
+              tx,
+              storedDueIds,
+              amount,
+            );
 
-                if (dueRow.status === 'cancelled' || dueRow.status === 'waived') {
-                  await PaymentRepository.updatePaymentTransaction(
-                    localTx.payment_transaction_id,
-                    {
-                      status: 'pending',
-                      gatewayTransactionId: gatewayPaymentId || localTx.gateway_transaction_id,
-                      failureCode: 'DUE_INELIGIBLE',
-                      failureMessage: `Payment of ₹${amount} was captured at gateway (${gatewayPaymentId}), but fee due is ${dueRow.status}. Reconciliation required.`,
-                      gatewayResponse: {
-                        ...eventPayload,
-                        gateway_captured: true,
-                        ledger_allocated: false,
-                        reconciliation_required: true,
-                        reconciliation_reason: 'DUE_INELIGIBLE',
-                        due_status: dueRow.status,
-                      },
-                    },
-                    tx,
-                  );
-                  await PaymentRepository.updatePaymentOrderStatus(
-                    order.payment_order_id,
-                    'pending',
-                    null,
-                    tx,
-                  );
-                  await PaymentRepository.updateWebhookEventStatus(
-                    webhookRecord.payment_webhook_event_id,
-                    {
-                      status: 'processed',
-                      processingError: `Fee due is ${dueRow.status}; cannot receive allocations; flagged for reconciliation`,
-                    },
-                    tx,
-                  );
-                  return {
-                    alreadyCommitted: false,
-                    rejectedReason: 'DUE_INELIGIBLE',
-                    dueStatus: dueRow.status,
-                  };
-                }
-
-                const totalAllocatedBefore = await PaymentRepository.getTotalAllocatedForDue(
-                  order.student_charge_due_id,
-                  tx,
-                );
-                const remainingDue = dueAmount - totalAllocatedBefore;
-
-                if (amount > remainingDue + 0.001) {
-                  logger.warn(
-                    '[RazorpayGatewayService] Webhook allocation exceeds remaining due balance',
-                    {
-                      dueId: order.student_charge_due_id,
-                      remainingDue,
-                      amount,
-                    },
-                  );
-
-                  // Preserve gateway capture in payment_transactions with status: 'pending' (NOT 'failed'!)
-                  await PaymentRepository.updatePaymentTransaction(
-                    localTx.payment_transaction_id,
-                    {
-                      status: 'pending',
-                      gatewayTransactionId: gatewayPaymentId || localTx.gateway_transaction_id,
-                      failureCode: 'EXCEEDS_REMAINING_DUE',
-                      failureMessage: `Payment allocation of ₹${amount} was captured at gateway (${gatewayPaymentId}), but exceeds eligible remaining due balance of ₹${remainingDue}. Reconciliation required.`,
-                      gatewayResponse: {
-                        ...eventPayload,
-                        gateway_captured: true,
-                        ledger_allocated: false,
-                        reconciliation_required: true,
-                        reconciliation_reason: 'EXCEEDS_REMAINING_DUE',
-                        attempted_amount: amount,
-                        remaining_due: remainingDue,
-                      },
-                    },
-                    tx,
-                  );
-
-                  await PaymentRepository.updatePaymentOrderStatus(
-                    order.payment_order_id,
-                    'pending',
-                    null,
-                    tx,
-                  );
-
-                  await PaymentRepository.updateWebhookEventStatus(
-                    webhookRecord.payment_webhook_event_id,
-                    {
-                      status: 'processed',
-                      processingError: `Payment allocation of ₹${amount} exceeds remaining due balance of ₹${remainingDue}; flagged for reconciliation`,
-                    },
-                    tx,
-                  );
-
-                  return { alreadyCommitted: false, exceedsDue: true, remainingDue };
-                }
-              }
+            if (planResult.rejectedReason === 'DUE_INELIGIBLE') {
+              await PaymentRepository.updatePaymentTransaction(
+                localTx.payment_transaction_id,
+                {
+                  status: 'pending',
+                  gatewayTransactionId: gatewayPaymentId || localTx.gateway_transaction_id,
+                  failureCode: 'DUE_INELIGIBLE',
+                  failureMessage: `Payment of ₹${amount} was captured at gateway (${gatewayPaymentId}), but fee due is ${planResult.dueStatus}. Reconciliation required.`,
+                  gatewayResponse: {
+                    ...eventPayload,
+                    gateway_captured: true,
+                    ledger_allocated: false,
+                    reconciliation_required: true,
+                    reconciliation_reason: 'DUE_INELIGIBLE',
+                    due_status: planResult.dueStatus,
+                  },
+                },
+                tx,
+              );
+              await PaymentRepository.updatePaymentOrderStatus(
+                order.payment_order_id,
+                'pending',
+                null,
+                tx,
+              );
+              await PaymentRepository.updateWebhookEventStatus(
+                webhookRecord.payment_webhook_event_id,
+                {
+                  status: 'processed',
+                  processingError: `Fee due is ${planResult.dueStatus}; cannot receive allocations; flagged for reconciliation`,
+                },
+                tx,
+              );
+              return {
+                alreadyCommitted: false,
+                rejectedReason: 'DUE_INELIGIBLE',
+                dueStatus: planResult.dueStatus,
+              };
             }
+
+            if (planResult.exceedsDue) {
+              const remainingDue = planResult.totalRemainingAcrossDues;
+              logger.warn(
+                '[RazorpayGatewayService] Webhook allocation exceeds remaining due balance',
+                {
+                  dueIds: storedDueIds,
+                  remainingDue,
+                  amount,
+                },
+              );
+
+              // Preserve gateway capture in payment_transactions with status: 'pending' (NOT 'failed'!)
+              await PaymentRepository.updatePaymentTransaction(
+                localTx.payment_transaction_id,
+                {
+                  status: 'pending',
+                  gatewayTransactionId: gatewayPaymentId || localTx.gateway_transaction_id,
+                  failureCode: 'EXCEEDS_REMAINING_DUE',
+                  failureMessage: `Payment allocation of ₹${amount} was captured at gateway (${gatewayPaymentId}), but exceeds eligible remaining due balance of ₹${remainingDue}. Reconciliation required.`,
+                  gatewayResponse: {
+                    ...eventPayload,
+                    gateway_captured: true,
+                    ledger_allocated: false,
+                    reconciliation_required: true,
+                    reconciliation_reason: 'EXCEEDS_REMAINING_DUE',
+                    attempted_amount: amount,
+                    remaining_due: remainingDue,
+                  },
+                },
+                tx,
+              );
+
+              await PaymentRepository.updatePaymentOrderStatus(
+                order.payment_order_id,
+                'pending',
+                null,
+                tx,
+              );
+
+              await PaymentRepository.updateWebhookEventStatus(
+                webhookRecord.payment_webhook_event_id,
+                {
+                  status: 'processed',
+                  processingError: `Payment allocation of ₹${amount} exceeds remaining due balance of ₹${remainingDue}; flagged for reconciliation`,
+                },
+                tx,
+              );
+
+              return { alreadyCommitted: false, exceedsDue: true, remainingDue };
+            }
+
+            const dueAllocPlan = planResult.dueAllocPlan;
 
             // Update transaction to success
             await PaymentRepository.updatePaymentTransaction(
@@ -814,32 +805,16 @@ export class RazorpayGatewayService {
               tx,
             );
 
-            // Create allocation
-            await PaymentRepository.createPaymentAllocation(
-              {
-                paymentTransactionId: localTx.payment_transaction_id,
-                studentChargeDueId: order.student_charge_due_id,
-                allocatedAmount: amount,
-                notes: `Allocated via Razorpay webhook (${eventId})`,
-              },
-              tx,
-            );
-
-            // Update due status based on cumulative verified allocations
-            const due = order.student_charge_dues;
-            const dueAmount = Number(due.amount_due.toString());
-            const totalAllocated = await PaymentRepository.getTotalAllocatedForDue(
-              order.student_charge_due_id,
-              tx,
-            );
-            const newDueStatus = totalAllocated >= dueAmount ? 'paid' : 'partially_paid';
-
-            await PaymentRepository.updateDueStatus(
-              due.student_charge_due_id,
-              newDueStatus,
-              null,
-              tx,
-            );
+            // Create allocations across all target dues & update due statuses
+            await PaymentRepository.commitMultiDueAllocations(tx, {
+              paymentTransactionId: localTx.payment_transaction_id,
+              dueAllocPlan,
+              fallbackDueId: order.student_charge_due_id,
+              fallbackDue: order.student_charge_dues,
+              totalAmount: amount,
+              notes: `Allocated via Razorpay webhook (${eventId})`,
+              updatedBy: null,
+            });
 
             // Update webhook event status to processed ONLY after financial changes succeed
             await PaymentRepository.updateWebhookEventStatus(

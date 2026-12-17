@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Switch } from 'react-native';
+import { View, Text, TouchableOpacity, Switch, Linking } from 'react-native';
+import { ENV } from '../../src/config/env';
 import { ScreenWrapper } from '../../src/components/ui/templates/ScreenWrapper';
 import { SectionHeader } from '../../src/components/ui/molecules/SectionHeader';
 import { Card } from '../../src/components/ui/organisms/Card';
@@ -93,7 +94,7 @@ export default function SettingsScreen() {
       </Card>
 
       {/* Application Meta */}
-      <Card title="About EduLyfe Mobile">
+      <Card title="About EduLyf Mobile">
         <View className="py-2 border-b border-slate-100 dark:border-slate-700/60 flex-row justify-between items-center">
           <Text className="text-xs font-semibold text-slate-500">Version</Text>
           <Text className="text-xs font-bold text-slate-800 dark:text-slate-200">
@@ -104,6 +105,34 @@ export default function SettingsScreen() {
           <Text className="text-xs font-semibold text-slate-500">Platform Build</Text>
           <Badge label="Enterprise Production" variant="success" />
         </View>
+      </Card>
+
+      {/* Privacy & Account Governance */}
+      <Card title="Privacy & Account">
+        <TouchableOpacity
+          onPress={() => {
+            const origin = new URL(ENV.PARENT_WEB_URL).origin;
+            Linking.openURL(`${origin}/privacy-policy`);
+          }}
+          className="py-3 border-b border-slate-100 dark:border-slate-700/60 flex-row justify-between items-center"
+        >
+          <Text className="text-sm font-bold text-slate-800 dark:text-slate-200">
+            Privacy Policy
+          </Text>
+          <Text className="text-xs font-bold text-indigo-600 dark:text-indigo-400">Open</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => {
+            const origin = new URL(ENV.PARENT_WEB_URL).origin;
+            Linking.openURL(`${origin}/account-deletion`);
+          }}
+          className="py-3 flex-row justify-between items-center"
+        >
+          <Text className="text-sm font-bold text-red-600 dark:text-red-400">
+            Request Account Deletion
+          </Text>
+          <Text className="text-xs font-bold text-red-600 dark:text-red-400">Open</Text>
+        </TouchableOpacity>
       </Card>
     </ScreenWrapper>
   );

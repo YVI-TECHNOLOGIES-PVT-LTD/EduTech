@@ -11,7 +11,7 @@ const SESSION_STORAGE_KEY = 'edutrack_chatbot_session_id';
 const INITIAL_WELCOME_MESSAGE: ChatMessage = {
   id: 'welcome-msg',
   sender: 'bot',
-  text: 'Hello! I am your **EduTrack Admissions Concierge**. How may I assist you with admissions, curriculum, fee schedules, or campus tours today?',
+  text: 'Hello! I am your **EduLyf Admissions Concierge**. How may I assist you with admissions, curriculum, fee schedules, or campus tours today?',
   timestamp: new Date().toISOString(),
   suggestedFollowUps: [
     'What is the admission procedure?',

@@ -37,27 +37,27 @@ export async function runFinancePlanningTests() {
   await test('1. Tenant isolation rejects empty, undefined, or whitespace orgId', async () => {
     await assert.rejects(
       async () => await FinancePlanningService.getCapabilities(''),
-      /Tenant organization ID is mandatory/
+      /Tenant organization ID is mandatory/,
     );
     await assert.rejects(
       async () => await FinancePlanningService.getOverview(''),
-      /Tenant organization ID is mandatory/
+      /Tenant organization ID is mandatory/,
     );
     await assert.rejects(
       async () => await FinancePlanningService.getCollectionsForecast(''),
-      /Tenant organization ID is mandatory/
+      /Tenant organization ID is mandatory/,
     );
     await assert.rejects(
       async () => await FinancePlanningService.getReceivablesForecast(''),
-      /Tenant organization ID is mandatory/
+      /Tenant organization ID is mandatory/,
     );
     await assert.rejects(
       async () => await FinancePlanningService.calculateScenarios(''),
-      /Tenant organization ID is mandatory/
+      /Tenant organization ID is mandatory/,
     );
     await assert.rejects(
       async () => await FinancePlanningService.exportPlanningCSV('', 'collections_forecast'),
-      /Tenant organization ID is mandatory/
+      /Tenant organization ID is mandatory/,
     );
   });
 
@@ -69,7 +69,11 @@ export async function runFinancePlanningTests() {
   // 3. Capabilities truthfully reflect schema freeze and lack of durable persistence
   await test('3. Capabilities detect absence of durable budget tables and enable read-only simulation', async () => {
     const caps = await FinancePlanningService.getCapabilities(validTenant);
-    assert.strictEqual(caps.durable_budget_persistence, false, 'Durable persistence must be false under schema freeze');
+    assert.strictEqual(
+      caps.durable_budget_persistence,
+      false,
+      'Durable persistence must be false under schema freeze',
+    );
     assert.strictEqual(caps.schema_freeze_enforced, true);
     assert.strictEqual(caps.simulation_workspace_enabled, true);
     assert.ok(Array.isArray(caps.supported_horizons));
@@ -85,31 +89,44 @@ export async function runFinancePlanningTests() {
   await test('4. Realization rate rejects non-finite, negative, or excessive values (>100)', async () => {
     await assert.rejects(
       async () => await FinancePlanningService.getOverview(validTenant, { realizationRate: -15 }),
-      /Realization rate percentage must be a finite number between 0 and 100/
+      /Realization rate percentage must be a finite number between 0 and 100/,
     );
     await assert.rejects(
-      async () => await FinancePlanningService.getCollectionsForecast(validTenant, { realizationRate: 150 }),
-      /Realization rate percentage must be a finite number between 0 and 100/
+      async () =>
+        await FinancePlanningService.getCollectionsForecast(validTenant, { realizationRate: 150 }),
+      /Realization rate percentage must be a finite number between 0 and 100/,
     );
     await assert.rejects(
-      async () => await FinancePlanningService.calculateScenarios(validTenant, { conservativeRate: NaN as any }),
-      /Realization rate percentage must be a finite number between 0 and 100/
+      async () =>
+        await FinancePlanningService.calculateScenarios(validTenant, {
+          conservativeRate: NaN as any,
+        }),
+      /Realization rate percentage must be a finite number between 0 and 100/,
     );
     await assert.rejects(
-      async () => await FinancePlanningService.calculateScenarios(validTenant, { expectedRate: Infinity as any }),
-      /Realization rate percentage must be a finite number between 0 and 100/
+      async () =>
+        await FinancePlanningService.calculateScenarios(validTenant, {
+          expectedRate: Infinity as any,
+        }),
+      /Realization rate percentage must be a finite number between 0 and 100/,
     );
   });
 
   // 5. Date range and horizon clamping
   await test('5. Horizon is clamped to supported discrete intervals (3, 6, 12 months)', async () => {
-    const f1 = await FinancePlanningService.getCollectionsForecast(validTenant, { horizonMonths: 2 });
+    const f1 = await FinancePlanningService.getCollectionsForecast(validTenant, {
+      horizonMonths: 2,
+    });
     assert.strictEqual(f1.horizon_months, 3, 'Under 3 should clamp to 3');
 
-    const f2 = await FinancePlanningService.getCollectionsForecast(validTenant, { horizonMonths: 5 });
+    const f2 = await FinancePlanningService.getCollectionsForecast(validTenant, {
+      horizonMonths: 5,
+    });
     assert.strictEqual(f2.horizon_months, 6, 'Between 4 and 6 should clamp to 6');
 
-    const f3 = await FinancePlanningService.getCollectionsForecast(validTenant, { horizonMonths: 18 });
+    const f3 = await FinancePlanningService.getCollectionsForecast(validTenant, {
+      horizonMonths: 18,
+    });
     assert.strictEqual(f3.horizon_months, 12, 'Over 6 should clamp to 12');
   });
 
@@ -120,7 +137,7 @@ export async function runFinancePlanningTests() {
     assert.strictEqual(FinancePlanningService.roundMoney(0.005), 0.01);
     assert.strictEqual(FinancePlanningService.roundMoney(null), 0);
     assert.strictEqual(FinancePlanningService.roundMoney(undefined), 0);
-    assert.strictEqual(FinancePlanningService.roundMoney('450.80'), 450.80);
+    assert.strictEqual(FinancePlanningService.roundMoney('450.80'), 450.8);
   });
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -132,7 +149,10 @@ export async function runFinancePlanningTests() {
   await test('7. Overview clearly distinguishes ACTUAL, OPERATIONAL_BALANCE, and FORECAST', async () => {
     const overview = await FinancePlanningService.getOverview(validTenant);
     assert.strictEqual(overview.metrics.historical_successful_collections.type, 'ACTUAL');
-    assert.strictEqual(overview.metrics.current_outstanding_receivables.type, 'OPERATIONAL_BALANCE');
+    assert.strictEqual(
+      overview.metrics.current_outstanding_receivables.type,
+      'OPERATIONAL_BALANCE',
+    );
     assert.strictEqual(overview.metrics.current_overdue_receivables.type, 'OPERATIONAL_BALANCE');
     assert.strictEqual(overview.metrics.scheduled_dues_in_horizon.type, 'SCHEDULED_OBLIGATION');
     assert.strictEqual(overview.metrics.projected_collections.type, 'FORECAST');
@@ -151,7 +171,7 @@ export async function runFinancePlanningTests() {
   await test('9. Collections forecast derives monthly projection from scheduled dues * realization rate', async () => {
     const forecast = await FinancePlanningService.getCollectionsForecast(validTenant, {
       horizonMonths: 6,
-      realizationRate: 80
+      realizationRate: 80,
     });
 
     assert.ok(Array.isArray(forecast.monthly_projections));
@@ -160,7 +180,10 @@ export async function runFinancePlanningTests() {
     for (const m of forecast.monthly_projections) {
       const expectedProj = FinancePlanningService.roundMoney(m.remaining_scheduled_due * 0.8);
       assert.strictEqual(m.projected_collections, expectedProj);
-      assert.strictEqual(m.projected_remaining_due, FinancePlanningService.roundMoney(m.remaining_scheduled_due - expectedProj));
+      assert.strictEqual(
+        m.projected_remaining_due,
+        FinancePlanningService.roundMoney(m.remaining_scheduled_due - expectedProj),
+      );
     }
   });
 
@@ -168,7 +191,7 @@ export async function runFinancePlanningTests() {
   await test('10. Receivables forecast calculates ending balance without double-counting', async () => {
     const recForecast = await FinancePlanningService.getReceivablesForecast(validTenant, {
       horizonMonths: 6,
-      realizationRate: 90
+      realizationRate: 90,
     });
 
     const curr = recForecast.current_receivables.total_outstanding;
@@ -188,7 +211,7 @@ export async function runFinancePlanningTests() {
     const scenarios = await FinancePlanningService.calculateScenarios(validTenant, {
       conservativeRate: 70,
       expectedRate: 85,
-      optimisticRate: 95
+      optimisticRate: 95,
     });
 
     const c = scenarios.scenarios.conservative;
@@ -219,11 +242,11 @@ export async function runFinancePlanningTests() {
 
     assert.strictEqual(
       run1.scenarios.expected.total_projected_collections,
-      run2.scenarios.expected.total_projected_collections
+      run2.scenarios.expected.total_projected_collections,
     );
     assert.strictEqual(
       run1.scenarios.conservative.total_projected_collections,
-      run2.scenarios.conservative.total_projected_collections
+      run2.scenarios.conservative.total_projected_collections,
     );
   });
 
@@ -245,13 +268,22 @@ export async function runFinancePlanningTests() {
   await test('14. Concession sensitivity estimates fee shift without modifying database records', async () => {
     const sensitivity = await FinancePlanningService.calculateConcessionSensitivity(validTenant, {
       hypotheticalDeltaPct: 5,
-      realizationRatePct: 80
+      realizationRatePct: 80,
     });
 
     assert.strictEqual(sensitivity.simulation_type, 'HYPOTHETICAL_CONCESSION_SENSITIVITY');
-    assert.strictEqual(typeof sensitivity.impact_estimates.estimated_concession_change_amount, 'number');
-    assert.strictEqual(typeof sensitivity.impact_estimates.estimated_net_scheduled_dues_change, 'number');
-    assert.strictEqual(typeof sensitivity.impact_estimates.estimated_cash_collection_change, 'number');
+    assert.strictEqual(
+      typeof sensitivity.impact_estimates.estimated_concession_change_amount,
+      'number',
+    );
+    assert.strictEqual(
+      typeof sensitivity.impact_estimates.estimated_net_scheduled_dues_change,
+      'number',
+    );
+    assert.strictEqual(
+      typeof sensitivity.impact_estimates.estimated_cash_collection_change,
+      'number',
+    );
   });
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -263,7 +295,11 @@ export async function runFinancePlanningTests() {
   await test('15. Data quality truthfully reports lack of durable accuracy tracking', async () => {
     const quality = await FinancePlanningService.getDataQuality(validTenant);
     assert.strictEqual(quality.historical_forecast_accuracy_available, false);
-    assert.ok(['SUFFICIENT_HISTORICAL_DATA', 'LIMITED_HISTORICAL_DATA', 'ASSUMPTION_DRIVEN'].includes(quality.data_density_status));
+    assert.ok(
+      ['SUFFICIENT_HISTORICAL_DATA', 'LIMITED_HISTORICAL_DATA', 'ASSUMPTION_DRIVEN'].includes(
+        quality.data_density_status,
+      ),
+    );
     assert.ok(quality.accuracy_unavailable_reason.includes('Schema freeze'));
   });
 
@@ -274,13 +310,16 @@ export async function runFinancePlanningTests() {
     assert.strictEqual(FinancePlanningService.sanitizeCsvField('-999'), "'-999");
     assert.strictEqual(FinancePlanningService.sanitizeCsvField('@SUM(A1)'), "'@SUM(A1)");
     assert.strictEqual(FinancePlanningService.sanitizeCsvField('Normal text'), 'Normal text');
-    assert.strictEqual(FinancePlanningService.sanitizeCsvField('Includes, comma'), '"Includes, comma"');
+    assert.strictEqual(
+      FinancePlanningService.sanitizeCsvField('Includes, comma'),
+      '"Includes, comma"',
+    );
   });
 
   // 17. CSV Export generation
   await test('17. CSV export produces header comments disclosing simulation status', async () => {
     const csv = await FinancePlanningService.exportPlanningCSV(validTenant, 'collections_forecast');
-    assert.ok(csv.includes('# NOTICE: Generated via EduTrack ERP Financial Planning Engine'));
+    assert.ok(csv.includes('# NOTICE: Generated via EduLyf ERP Financial Planning Engine'));
     assert.ok(csv.includes('# Schema Constraint: Unpersisted calculation scenarios'));
     assert.ok(csv.includes('Month-Year,Year,Month,Dues Count'));
   });

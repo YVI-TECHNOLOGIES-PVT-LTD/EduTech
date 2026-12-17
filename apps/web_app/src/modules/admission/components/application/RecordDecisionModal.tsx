@@ -13,6 +13,8 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
   useMakeDecisionMutation,
+  useGetApplicationFeeStructuresQuery,
+  useGetApplicationByIdQuery,
   ApplicationItem,
   AdmissionDecisionStatus,
   DecisionResponseDto,
@@ -50,14 +52,52 @@ export const RecordDecisionModal: React.FC<RecordDecisionModalProps> = ({
   const [offerExpiryDate, setOfferExpiryDate] = useState<string>('');
   const [waitlistPosition, setWaitlistPosition] = useState<string>('');
   const [scholarshipPercentage, setScholarshipPercentage] = useState<string>('');
+  const [scholarshipStatus, setScholarshipStatus] = useState<
+    'approved' | 'recommended' | 'rejected'
+  >('approved');
+  const [selectedFeeStructureId, setSelectedFeeStructureId] = useState<string>('');
+  const [selectedPlanId, setSelectedPlanId] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const appId = application?.application_id || application?.id || '';
+  const { data: liveApp } = useGetApplicationByIdQuery(appId, {
+    skip: !isOpen || !appId,
+    refetchOnMountOrArgChange: true,
+  });
+  const docSummary = (liveApp as any)?.documents_summary || (application as any)?.documents_summary;
+  const docTotal = Number(
+    docSummary?.total ??
+      (liveApp as any)?.documents?.length ??
+      (application as any)?.documents?.length ??
+      0,
+  );
+  const docVerified = Number(docSummary?.verified ?? 0);
+  const docPending = Number(docSummary?.pending ?? 0);
+  const docRejected = Number(docSummary?.rejected ?? 0);
+
+  const {
+    data: feeOptions,
+    isFetching: loadingFeeOptions,
+    isError: isFeeOptionsError,
+    error: feeOptionsError,
+    refetch: refetchFeeOptions,
+  } = useGetApplicationFeeStructuresQuery(appId, {
+    skip: !isOpen || !appId || decisionStatus !== 'approved',
+    refetchOnMountOrArgChange: true,
+  });
 
   const [makeDecision, { isLoading }] = useMakeDecisionMutation();
 
   useEffect(() => {
     if (isOpen) {
       if (initialDecision) {
-        setDecisionStatus(initialDecision.decision_status as AdmissionDecisionStatus);
+        const validStatuses = ['approved', 'waitlisted', 'rejected', 'withdrawn'];
+        const rawStatus = initialDecision.decision_status;
+        setDecisionStatus(
+          rawStatus && validStatuses.includes(rawStatus)
+            ? (rawStatus as AdmissionDecisionStatus)
+            : 'approved',
+        );
         setDecisionDate(
           initialDecision.decision_date
             ? new Date(initialDecision.decision_date).toISOString().split('T')[0]
@@ -95,8 +135,28 @@ export const RecordDecisionModal: React.FC<RecordDecisionModalProps> = ({
         setScholarshipPercentage('');
       }
       setErrorMsg(null);
+      setSelectedFeeStructureId('');
+      setSelectedPlanId('');
     }
-  }, [isOpen, initialDecision]);
+  }, [isOpen, initialDecision, application]);
+
+  useEffect(() => {
+    if (!feeOptions) return;
+    const allStructures =
+      feeOptions.all_published_fee_structures && feeOptions.all_published_fee_structures.length > 0
+        ? feeOptions.all_published_fee_structures
+        : feeOptions.fee_structures || [];
+    const plans = feeOptions.installment_plans || [];
+    // Never auto-assign/auto-select a fee structure; keep explicit Admin selection unless still valid
+    setSelectedFeeStructureId((prev) =>
+      prev && allStructures.some((s) => s.fee_structure_id === prev) ? prev : '',
+    );
+    setSelectedPlanId((prev) =>
+      prev && plans.some((p) => p.installment_plan_id === prev)
+        ? prev
+        : plans[0]?.installment_plan_id || '',
+    );
+  }, [feeOptions]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -137,11 +197,27 @@ export const RecordDecisionModal: React.FC<RecordDecisionModalProps> = ({
       };
 
       if (decisionStatus === 'approved') {
+        const availableStructures =
+          feeOptions?.all_published_fee_structures &&
+          feeOptions.all_published_fee_structures.length > 0
+            ? feeOptions.all_published_fee_structures
+            : feeOptions?.fee_structures || [];
+        if (availableStructures.length > 0 && !selectedFeeStructureId) {
+          setErrorMsg('Please select a published Finance Fee Structure before approving.');
+          return;
+        }
         if (offerExpiryDate) {
           payload.offer_expiry_date = new Date(offerExpiryDate).toISOString();
         }
         if (scholarshipPercentage) {
           payload.scholarship_percentage = parseFloat(scholarshipPercentage);
+          payload.scholarship_status = scholarshipStatus;
+        }
+        if (selectedFeeStructureId) {
+          payload.fee_structure_id = selectedFeeStructureId;
+        }
+        if (selectedPlanId) {
+          payload.installment_plan_id = selectedPlanId;
         }
       } else if (decisionStatus === 'waitlisted') {
         if (waitlistPosition) {
@@ -151,14 +227,24 @@ export const RecordDecisionModal: React.FC<RecordDecisionModalProps> = ({
 
       const result = await makeDecision(payload).unwrap();
       onSuccess?.(result);
+      if ((result as any)?.workflow_warning) {
+        setErrorMsg(
+          `Decision saved, but fee/offer setup reported: ${(result as any).workflow_warning}`,
+        );
+        return;
+      }
       onClose();
     } catch (err: any) {
       console.error('[RecordDecision Error]:', err);
-      setErrorMsg(
-        err?.data?.error ||
-          err?.data?.message ||
-          'Failed to record admission decision. Please ensure all documents are verified before approving.',
-      );
+      const backendMsg = err?.data?.error || err?.data?.message;
+      const fallbackMsg =
+        err?.status === 'TIMEOUT_ERROR'
+          ? 'Decision approval is still finishing on the server. Please refresh the queue before retrying.'
+          : err?.mapped?.message ||
+            err?.error ||
+            err?.message ||
+            'Failed to record admission decision.';
+      setErrorMsg(backendMsg || fallbackMsg);
     }
   };
 
@@ -166,7 +252,7 @@ export const RecordDecisionModal: React.FC<RecordDecisionModalProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-[540px]">
+      <DialogContent className="sm:max-w-[540px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <CheckCircle2 className="w-5 h-5 text-emerald-600" />
@@ -274,37 +360,253 @@ export const RecordDecisionModal: React.FC<RecordDecisionModalProps> = ({
             />
           </div>
 
-          {/* Conditional: Approved fields */}
+          {/* Conditional: Approved fields (Academic + Finance Fee Structure + Scholarship + Q1 Preview) */}
           {decisionStatus === 'approved' && (
-            <div className="p-3 bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900 rounded-lg grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-emerald-600" />
-                  Offer Expiry Date
-                </Label>
-                <Input
-                  type="date"
-                  value={offerExpiryDate}
-                  onChange={(e) => setOfferExpiryDate(e.target.value)}
-                  className="text-xs h-9 bg-white dark:bg-slate-900"
-                />
+            <div className="p-3 bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900 rounded-lg space-y-3">
+              {docSummary !== undefined && (
+                <div
+                  className={`p-2.5 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                    docTotal > 0 && docPending === 0 && docRejected === 0
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 text-emerald-800 dark:text-emerald-200'
+                      : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 text-amber-800 dark:text-amber-200'
+                  }`}
+                >
+                  <span>
+                    <strong>Documents Gate:</strong> Uploaded {docTotal} • Verified {docVerified} •
+                    Pending {docPending}
+                    {docRejected > 0 ? ` • Rejected ${docRejected}` : ''}
+                  </span>
+                  {(docTotal === 0 || docPending > 0 || docRejected > 0) && (
+                    <a
+                      href={`/app/admissions/documents?search=${encodeURIComponent(
+                        application.application_number || '',
+                      )}`}
+                      className="font-bold underline text-indigo-700 dark:text-indigo-300"
+                    >
+                      Verify Documents →
+                    </a>
+                  )}
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                    <Calendar className="w-3.5 h-3.5 text-emerald-600" />
+                    Offer Expiry Date
+                  </Label>
+                  <Input
+                    type="date"
+                    value={offerExpiryDate}
+                    onChange={(e) => setOfferExpiryDate(e.target.value)}
+                    className="text-xs h-9 bg-white dark:bg-slate-900"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                    <Percent className="w-3.5 h-3.5 text-emerald-600" />
+                    Scholarship % &amp; Status
+                  </Label>
+                  <div className="flex gap-1.5">
+                    <Input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.1"
+                      placeholder="e.g. 15"
+                      value={scholarshipPercentage}
+                      onChange={(e) => setScholarshipPercentage(e.target.value)}
+                      className="text-xs h-9 bg-white dark:bg-slate-900"
+                    />
+                    <select
+                      value={scholarshipStatus}
+                      onChange={(e) => setScholarshipStatus(e.target.value as any)}
+                      className="text-xs h-9 border rounded-md px-2 bg-white dark:bg-slate-900"
+                    >
+                      <option value="approved">Approved</option>
+                      <option value="recommended">Pending</option>
+                      <option value="rejected">Rejected</option>
+                    </select>
+                  </div>
+                </div>
               </div>
 
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1">
-                  <Percent className="w-3.5 h-3.5 text-emerald-600" />
-                  Scholarship %
+              {/* Finance Fee Structure Selection */}
+              <div className="space-y-1.5 pt-1 border-t border-emerald-200/60">
+                <Label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Finance Fee Structure (Published for{' '}
+                  {feeOptions?.grade_name ||
+                    application.grade_name ||
+                    (application as any).grade ||
+                    'Grade'}
+                  )
                 </Label>
-                <Input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.1"
-                  placeholder="e.g. 15"
-                  value={scholarshipPercentage}
-                  onChange={(e) => setScholarshipPercentage(e.target.value)}
-                  className="text-xs h-9 bg-white dark:bg-slate-900"
-                />
+                {loadingFeeOptions ? (
+                  <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    Loading published Finance fee structures...
+                  </p>
+                ) : isFeeOptionsError ? (
+                  <div className="p-2.5 rounded bg-red-50 dark:bg-red-950/30 border border-red-200 text-[11px] text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      {(feeOptionsError as any)?.data?.error ||
+                        (feeOptionsError as any)?.data?.message ||
+                        'Failed to fetch published Finance fee structures.'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => refetchFeeOptions()}
+                      className="font-bold underline text-red-800 dark:text-red-200"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : feeOptions &&
+                  ((feeOptions.all_published_fee_structures?.length || 0) > 0 ||
+                    feeOptions.fee_structures.length > 0) ? (
+                  <div className="space-y-2">
+                    {feeOptions.diagnostic_hint && (
+                      <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 rounded px-2 py-1">
+                        {feeOptions.diagnostic_hint}
+                      </p>
+                    )}
+                    {(() => {
+                      const allStructures =
+                        feeOptions.all_published_fee_structures &&
+                        feeOptions.all_published_fee_structures.length > 0
+                          ? feeOptions.all_published_fee_structures
+                          : feeOptions.fee_structures;
+                      const exactStructures = allStructures.filter(
+                        (fs) => fs.is_exact_match !== false,
+                      );
+                      const otherStructures = allStructures.filter(
+                        (fs) => fs.is_exact_match === false,
+                      );
+                      const renderOption = (fs: any) => {
+                        const annual = (fs.components || []).reduce(
+                          (s: number, c: any) => s + (c.is_mandatory ? Number(c.amount || 0) : 0),
+                          0,
+                        );
+                        const meta = [fs.grade_name, fs.academic_year_name]
+                          .filter(Boolean)
+                          .join(' • ');
+                        return (
+                          <option key={fs.fee_structure_id} value={fs.fee_structure_id}>
+                            {fs.name}
+                            {meta ? ` (${meta})` : ''} — Annual ₹{annual.toLocaleString('en-IN')}
+                          </option>
+                        );
+                      };
+                      return (
+                        <select
+                          value={selectedFeeStructureId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setSelectedFeeStructureId(nextId);
+                            const chosen = allStructures.find((f) => f.fee_structure_id === nextId);
+                            if (chosen?.academic_year_id && feeOptions.installment_plans?.length) {
+                              const matchingPlan = feeOptions.installment_plans.find(
+                                (p) => p.academic_year_id === chosen.academic_year_id,
+                              );
+                              if (matchingPlan) {
+                                setSelectedPlanId(matchingPlan.installment_plan_id);
+                              }
+                            }
+                          }}
+                          className="w-full text-xs h-9 border rounded-md px-2.5 bg-white dark:bg-slate-900"
+                        >
+                          <option value="">-- Select Published Fee Structure --</option>
+                          {exactStructures.length > 0 && (
+                            <optgroup
+                              label={`Matching ${feeOptions.grade_name || 'Grade'} (${feeOptions.academic_year_name || 'Academic Year'})`}
+                            >
+                              {exactStructures.map(renderOption)}
+                            </optgroup>
+                          )}
+                          {otherStructures.length > 0 && (
+                            <optgroup label="All Published Finance Fee Structures">
+                              {otherStructures.map(renderOption)}
+                            </optgroup>
+                          )}
+                        </select>
+                      );
+                    })()}
+                    {(() => {
+                      const allStructures =
+                        feeOptions.all_published_fee_structures &&
+                        feeOptions.all_published_fee_structures.length > 0
+                          ? feeOptions.all_published_fee_structures
+                          : feeOptions.fee_structures;
+                      const chosenFs = allStructures.find(
+                        (f: any) => f.fee_structure_id === selectedFeeStructureId,
+                      );
+                      if (!chosenFs) {
+                        return (
+                          <p className="text-[11px] text-slate-500">
+                            Select a published Finance fee structure above to preview First-Quarter
+                            payable and assign it on approval.
+                          </p>
+                        );
+                      }
+                      const annual = (chosenFs.components || []).reduce(
+                        (s: number, c: any) => s + (c.is_mandatory ? Number(c.amount || 0) : 0),
+                        0,
+                      );
+                      const chosenPlan = feeOptions.installment_plans?.find(
+                        (p: any) => p.installment_plan_id === selectedPlanId,
+                      );
+                      const q1Pct = chosenPlan?.terms?.[0]?.percentage ?? 25;
+                      const grossQ1 = Math.round(((annual * q1Pct) / 100) * 100) / 100;
+                      const pct =
+                        scholarshipStatus === 'approved' && scholarshipPercentage
+                          ? parseFloat(scholarshipPercentage) || 0
+                          : 0;
+                      const disc = Math.round(((grossQ1 * pct) / 100) * 100) / 100;
+                      const finalQ1 = Math.max(0, grossQ1 - disc);
+                      return (
+                        <div className="p-2 rounded bg-white dark:bg-slate-900 border text-[11px] flex flex-wrap gap-3">
+                          <span>
+                            Q1 ({q1Pct}%): <strong>₹{grossQ1.toLocaleString('en-IN')}</strong>
+                          </span>
+                          <span>
+                            Approved Discount:{' '}
+                            <strong className="text-emerald-600">
+                              -₹{disc.toLocaleString('en-IN')}
+                            </strong>
+                          </span>
+                          <span>
+                            Final Q1 Payable:{' '}
+                            <strong className="text-indigo-600">
+                              ₹{finalQ1.toLocaleString('en-IN')}
+                            </strong>
+                          </span>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                ) : (
+                  <div className="p-2.5 rounded bg-amber-50 dark:bg-amber-950/30 border border-amber-200 text-[11px] text-amber-800 dark:text-amber-300 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      {feeOptions?.diagnostic_hint ||
+                        `No published Fee Structure found for ${feeOptions?.grade_name || application.grade_name || (application as any).grade || 'this Grade'}${feeOptions?.academic_year_name ? ` (${feeOptions.academic_year_name})` : ''}.`}
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => refetchFeeOptions()}
+                        className="font-semibold underline text-amber-900 dark:text-amber-200"
+                      >
+                        Refresh
+                      </button>
+                      <a
+                        href="/app/finance/structures"
+                        className="font-bold underline text-indigo-700 dark:text-indigo-300"
+                      >
+                        Configure in Finance Setup →
+                      </a>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

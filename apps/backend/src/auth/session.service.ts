@@ -28,6 +28,7 @@ export interface UserProfile {
 }
 
 export class SessionService {
+  private static readonly inFlightValidations = new Map<string, Promise<UserProfile | null>>();
   /**
    * Deterministic Role Normalization
    * Maps raw database role strings or user-assigned strings to canonical runtime roles.
@@ -197,6 +198,23 @@ export class SessionService {
    * child/staff/student linkages reflect immediately across all instances.
    */
   async validateUserById(
+    userId: string,
+    fallbackTokenRoles?: string[],
+  ): Promise<UserProfile | null> {
+    const cacheKey = `${userId}:${(fallbackTokenRoles || []).join(',')}`;
+    const existing = SessionService.inFlightValidations.get(cacheKey);
+    if (existing) {
+      return existing;
+    }
+
+    const promise = this._resolveUserById(userId, fallbackTokenRoles).finally(() => {
+      SessionService.inFlightValidations.delete(cacheKey);
+    });
+    SessionService.inFlightValidations.set(cacheKey, promise);
+    return promise;
+  }
+
+  private async _resolveUserById(
     userId: string,
     fallbackTokenRoles?: string[],
   ): Promise<UserProfile | null> {

@@ -9,7 +9,9 @@ import {
   Platform,
   StatusBar,
   StyleSheet,
+  Linking,
 } from 'react-native';
+import { ENV } from '../../../src/config/env';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -43,11 +45,11 @@ export default function ProfileScreen() {
     user?.full_name ||
     `${user?.first_name || ''} ${user?.last_name || ''}`.trim() ||
     'Parent Account';
-  const parentEmail = user?.email || 'parent@edulyfe.edu';
+  const parentEmail = user?.email || 'parent@edulyf.edu';
   const parentPhone = user?.phone || user?.phoneNumber || '+91 98765 43210';
 
   const handleLogout = () => {
-    Alert.alert('Sign Out', 'Are you sure you want to sign out of EduLyfe ERP?', [
+    Alert.alert('Sign Out', 'Are you sure you want to sign out of EduLyf ERP?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Sign Out',
@@ -317,13 +319,58 @@ export default function ProfileScreen() {
           </View>
         </View>
 
+        {/* Privacy & Account Governance */}
+        <Text style={styles.sectionHeaderTitle}>Privacy &amp; Account</Text>
+        <View style={styles.settingsCard}>
+          <TouchableOpacity
+            activeOpacity={0.75}
+            onPress={() => {
+              const origin = new URL(ENV.PARENT_WEB_URL).origin;
+              Linking.openURL(`${origin}/privacy-policy`);
+            }}
+            style={styles.settingRow}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Ionicons
+                name="shield-checkmark-outline"
+                size={18}
+                color={DESIGN_TOKENS.colors.textSecondary}
+                style={{ marginRight: 10 }}
+              />
+              <Text style={styles.settingLabel}>Privacy Policy</Text>
+            </View>
+            <Ionicons name="open-outline" size={16} color={DESIGN_TOKENS.colors.textMuted} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            activeOpacity={0.75}
+            onPress={() => {
+              const origin = new URL(ENV.PARENT_WEB_URL).origin;
+              Linking.openURL(`${origin}/account-deletion`);
+            }}
+            style={[styles.settingRow, { borderBottomWidth: 0 }]}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Ionicons
+                name="trash-outline"
+                size={18}
+                color={DESIGN_TOKENS.colors.danger}
+                style={{ marginRight: 10 }}
+              />
+              <Text style={[styles.settingLabel, { color: DESIGN_TOKENS.colors.danger }]}>
+                Request Account Deletion
+              </Text>
+            </View>
+            <Ionicons name="open-outline" size={16} color={DESIGN_TOKENS.colors.danger} />
+          </TouchableOpacity>
+        </View>
+
         {/* Logout Action Button */}
         <TouchableOpacity
           activeOpacity={0.8}
           onPress={handleLogout}
           style={styles.logoutBtn}
           accessibilityRole="button"
-          accessibilityLabel="Sign out of EduLyfe ERP"
+          accessibilityLabel="Sign out of EduLyf ERP"
         >
           <Ionicons name="log-out-outline" size={18} color={DESIGN_TOKENS.colors.danger} />
           <Text style={styles.logoutBtnText}>Sign Out of Account</Text>

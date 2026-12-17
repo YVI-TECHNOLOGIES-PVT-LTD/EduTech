@@ -18,6 +18,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ROUTES } from '../../src/constants/routes';
+import { BRAND_ASSETS } from '../../src/constants/brand';
 import { useLogin } from '../../src/features/auth';
 import { useAuthStore } from '../../src/stores/auth.store';
 import { loginSchema, LoginFormData } from '../../src/features/auth/schemas/auth.schemas';
@@ -113,17 +114,13 @@ export default function LoginScreen() {
               },
             ]}
           >
-            {/* 1. EduLyfe Brand Logo */}
+            {/* 1. EduLyf Brand Logo */}
             <View style={styles.logoRow}>
               <Image
-                source={
-                  isDark
-                    ? require('../../src/assets/brand/edulyfe-logo-horizontal-reversed.png')
-                    : require('../../src/assets/brand/edulyfe-logo-horizontal-color.png')
-                }
+                source={isDark ? BRAND_ASSETS.horizontalReversed : BRAND_ASSETS.horizontalColor}
                 style={styles.logoImage}
                 resizeMode="contain"
-                accessibilityLabel="EduLyfe"
+                accessibilityLabel="EduLyf"
               />
             </View>
 
@@ -341,39 +338,6 @@ export default function LoginScreen() {
                 </Text>
               </TouchableOpacity>
             </View>
-
-            {/* Developer Quick-Fill helpers for staging/local verification */}
-            {__DEV__ && (
-              <View style={styles.devSection}>
-                <TouchableOpacity
-                  onPress={() => {
-                    setValue('email', 'sathish1@gmail.com', { shouldValidate: true });
-                    setValue('password', 'Welcome#321', { shouldValidate: true });
-                  }}
-                  style={styles.devButton}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.devButtonText}>
-                    ⚡ Quick Fill: Sathish Naik (Child: Hari Babu)
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  onPress={() => {
-                    setValue('email', 'syn.parent.tanmay.bhardwaj.54@synthetic.edutrack.internal', {
-                      shouldValidate: true,
-                    });
-                    setValue('password', 'Welcome#321', { shouldValidate: true });
-                  }}
-                  style={[styles.devButton, { marginTop: 6 }]}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.devButtonText}>
-                    ⚡ Quick Fill: Tanmay Bhardwaj (Enrolled 2 Children)
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
           </View>
         </View>
       </ScrollView>
@@ -560,25 +524,5 @@ const styles = StyleSheet.create({
   createAccountText: {
     fontSize: 12,
     fontWeight: '800',
-  },
-  devSection: {
-    marginTop: 18,
-    paddingTop: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E2E8F0',
-  },
-  devButton: {
-    backgroundColor: '#F1F5F9',
-    borderRadius: 10,
-    paddingVertical: 7,
-    paddingHorizontal: 10,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  devButtonText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#475569',
-    textAlign: 'center',
   },
 });

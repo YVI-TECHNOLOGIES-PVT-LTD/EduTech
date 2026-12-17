@@ -1,4 +1,5 @@
 import React from 'react';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../../../context/AuthContext';
 import { MyApplications } from '../MyApplications';
 import ReceptionistDashboard from './ReceptionistDashboard';
@@ -11,6 +12,32 @@ import { AlertCircle } from 'lucide-react';
 
 export function WorkspaceDashboard() {
   const { hasPermission, hasRole } = useAuth();
+  const location = useLocation();
+  const path = location.pathname;
+
+  // Dedicated officer/admin admission routes must render AdmissionOfficerDashboard
+  // before falling back to ReceptionistDashboard (which matches broad ADMIN permissions).
+  const isOfficerStageRoute =
+    path.endsWith('/offers') ||
+    path.endsWith('/merit/offers') ||
+    path.endsWith('/review') ||
+    path.endsWith('/queues') ||
+    path.endsWith('/verification') ||
+    path.endsWith('/interviews') ||
+    path.endsWith('/merit') ||
+    path.endsWith('/enrollment');
+
+  if (
+    isOfficerStageRoute &&
+    (hasPermission('admission.review') ||
+      hasPermission('admission.approve') ||
+      hasRole('ADMIN') ||
+      hasRole('SUPER_ADMIN') ||
+      hasRole('SUPERADMIN') ||
+      hasRole('ADMISSION_OFFICER'))
+  ) {
+    return <AdmissionOfficerDashboard />;
+  }
 
   // 1. Staff permission profiles prioritized
   if (

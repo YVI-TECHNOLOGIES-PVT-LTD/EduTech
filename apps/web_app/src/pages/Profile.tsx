@@ -205,7 +205,7 @@ export const Profile = () => {
                   />
                   <div className="min-w-0">
                     <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-50 truncate leading-snug">
-                      {fullName || 'EduLyfe User'}
+                      {fullName || 'EduLyf User'}
                     </h2>
                     <p className="text-[10px] font-bold text-slate-400 dark:text-neutral-500 mt-0.5">
                       #{shortId}
@@ -442,6 +442,22 @@ export const Profile = () => {
                     <span className="bg-orange-500/10 text-orange-600 dark:text-orange-400 text-[8px] font-bold px-2 py-0.5 rounded-md border border-orange-500/20 shrink-0">
                       Linked
                     </span>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 dark:border-neutral-800 flex flex-wrap gap-3">
+                    <a
+                      href="/privacy-policy"
+                      className="text-xs font-bold text-[#063F40] dark:text-[#E7B76A] hover:underline"
+                    >
+                      Privacy Policy
+                    </a>
+                    <span className="text-slate-300 dark:text-neutral-700">•</span>
+                    <a
+                      href="/account-deletion"
+                      className="text-xs font-bold text-red-600 dark:text-red-400 hover:underline"
+                    >
+                      Request Account Deletion
+                    </a>
                   </div>
                 </div>
               </div>

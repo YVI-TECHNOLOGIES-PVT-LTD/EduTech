@@ -14,9 +14,6 @@ export class AdmissionDecisionRepository {
     tx?: Prisma.TransactionClient | typeof prisma,
   ) {
     const client = tx || prisma;
-    const existing = await client.admission_decisions.findUnique({
-      where: { application_id: applicationId },
-    });
 
     const decidedBy = isValidUuid(dto.decided_by)
       ? dto.decided_by
@@ -35,38 +32,28 @@ export class AdmissionDecisionRepository {
         ? new Date(dto.decision_date)
         : new Date();
 
-    if (existing) {
-      return client.admission_decisions.update({
-        where: { application_id: applicationId },
-        data: {
-          decision_status: dto.decision_status,
-          decision_date: decisionDate,
-          decided_by: decidedBy,
-          reason: dto.reason || undefined,
-          remarks: dto.remarks || undefined,
-          offer_expiry_date: offerExpiryDate,
-          waitlist_position:
-            dto.waitlist_position !== undefined ? dto.waitlist_position : undefined,
-          scholarship_percentage:
-            dto.scholarship_percentage !== undefined ? dto.scholarship_percentage : undefined,
-          updated_at: new Date(),
-          updated_by: authorId,
-        },
-      });
-    }
+    const fields = {
+      decision_status: dto.decision_status,
+      decision_date: decisionDate,
+      decided_by: decidedBy,
+      reason: dto.reason || undefined,
+      remarks: dto.remarks || undefined,
+      offer_expiry_date: offerExpiryDate,
+      waitlist_position: dto.waitlist_position !== undefined ? dto.waitlist_position : undefined,
+      scholarship_percentage:
+        dto.scholarship_percentage !== undefined ? dto.scholarship_percentage : undefined,
+    };
 
-    return client.admission_decisions.create({
-      data: {
+    return client.admission_decisions.upsert({
+      where: { application_id: applicationId },
+      update: {
+        ...fields,
+        updated_at: new Date(),
+        updated_by: authorId,
+      },
+      create: {
         application_id: applicationId,
-        decision_status: dto.decision_status,
-        decision_date: decisionDate,
-        decided_by: decidedBy,
-        reason: dto.reason || undefined,
-        remarks: dto.remarks || undefined,
-        offer_expiry_date: offerExpiryDate,
-        waitlist_position: dto.waitlist_position !== undefined ? dto.waitlist_position : undefined,
-        scholarship_percentage:
-          dto.scholarship_percentage !== undefined ? dto.scholarship_percentage : undefined,
+        ...fields,
         created_by: authorId,
       },
     });

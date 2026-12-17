@@ -354,6 +354,15 @@ export const LoginPage: React.FC = () => {
             Contact School Support
           </Link>
         </p>
+        <div className="flex items-center justify-center gap-4 pt-1 text-[11px] font-semibold text-muted-foreground">
+          <Link to="/privacy-policy" className="hover:text-foreground hover:underline">
+            Privacy Policy
+          </Link>
+          <span>•</span>
+          <Link to="/account-deletion" className="hover:text-foreground hover:underline">
+            Account Deletion
+          </Link>
+        </div>
       </div>
     </AuthLayout>
   );

@@ -152,7 +152,14 @@ export class AdmissionMapper {
             counselor_name: counselorName,
           }
         : null,
-      is_enrolled: Boolean(record.students) || lead?.stage === 'enrolled',
+      is_enrolled:
+        record.status === 'enrolled' ||
+        lead?.stage === 'enrolled' ||
+        Boolean(
+          record.students &&
+          typeof record.students.admission_no === 'string' &&
+          !record.students.admission_no.startsWith('PROV-'),
+        ),
       students: record.students
         ? {
             student_id: record.students.student_id,

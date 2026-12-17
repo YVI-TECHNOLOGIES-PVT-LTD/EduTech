@@ -25,7 +25,7 @@ export const RazorpayCheckoutDemo: React.FC = () => {
   const [amountRupees, setAmountRupees] = useState<number>(500);
   const [customAmount, setCustomAmount] = useState<string>('500');
   const [payerName, setPayerName] = useState<string>('Aarav Sharma');
-  const [payerEmail, setPayerEmail] = useState<string>('aarav.sharma@edulyfe.edu');
+  const [payerEmail, setPayerEmail] = useState<string>('aarav.sharma@edulyf.edu');
   const [payerPhone, setPayerPhone] = useState<string>('+91 9876543210');
   const [feeCategory, setFeeCategory] = useState<string>('Tuition Fee - Term 1');
 
@@ -300,7 +300,7 @@ export const RazorpayCheckoutDemo: React.FC = () => {
 
               <RazorpayCheckout
                 amountInRupees={amountRupees}
-                name="EduLyfe ERP"
+                name="EduLyf ERP"
                 description={feeCategory}
                 receipt={`rcpt_${Date.now()}`}
                 prefill={{
@@ -327,7 +327,7 @@ export const RazorpayCheckoutDemo: React.FC = () => {
               <div className={`${GLASS_CARD} border-indigo-500/30 bg-indigo-500/5 space-y-4`}>
                 <div className="flex items-center gap-2.5 text-indigo-600 dark:text-indigo-400 font-bold text-sm">
                   <CheckCircle2 className="w-5 h-5 text-indigo-500 shrink-0" />
-                  <span>Gateway payment verified — demo only; EduLyfe ledger not updated.</span>
+                  <span>Gateway payment verified — demo only; EduLyf ledger not updated.</span>
                 </div>
 
                 <p className="text-xs text-slate-500">

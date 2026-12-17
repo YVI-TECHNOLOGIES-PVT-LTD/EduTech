@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { XCircle, Loader2, AlertTriangle } from 'lucide-react';
 import { useVerifyAdmissionDocumentMutation } from '@/shared/api/admission.api';
-import { toast } from '@/components/ui/use-toast';
+import { toast } from 'sonner';
 
 export interface RejectDocumentDialogProps {
   open: boolean;
@@ -53,21 +53,19 @@ export const RejectDocumentDialog: React.FC<RejectDocumentDialogProps> = ({
         verification_remarks: remarks.trim(),
       }).unwrap();
 
-      toast({
-        title: 'Document Rejected',
+      toast.success('Document Rejected', {
         description: `"${document.document_name || 'Document'}" has been marked as rejected.`,
-        variant: 'destructive',
       });
 
       setRemarks('');
       onOpenChange(false);
       onSuccess?.();
     } catch (err: any) {
-      toast({
-        title: 'Action Failed',
-        description:
-          err?.data?.error || err?.message || 'Failed to reject document. Please try again.',
-        variant: 'destructive',
+      const msg =
+        err?.data?.error || err?.message || 'Failed to reject document. Please try again.';
+      setError(msg);
+      toast.error('Action Failed', {
+        description: msg,
       });
     }
   };

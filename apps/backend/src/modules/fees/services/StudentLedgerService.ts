@@ -22,6 +22,49 @@ export interface AssignFeeStructurePayload {
 }
 
 export class StudentLedgerService {
+  private static readonly ledgerEnrollmentInclude = {
+    academic_year_grades: {
+      include: {
+        academic_years: true,
+        grades: true,
+      },
+    },
+    sections: true,
+    student_fee_assignments: {
+      where: { status: 'active' as const },
+      take: 1,
+      include: {
+        fee_structures: {
+          include: {
+            fee_components: true,
+          },
+        },
+        installment_plans: {
+          include: {
+            installment_plan_terms: {
+              orderBy: { term_number: 'asc' as const },
+            },
+          },
+        },
+      },
+    },
+  };
+
+  private static resolveTargetEnrollment(enrollments: any[], safeYearId: string | null) {
+    if (!Array.isArray(enrollments) || enrollments.length === 0) return null;
+    if (safeYearId) {
+      return (
+        enrollments.find(
+          (e: any) =>
+            e.status === 'active' && e.academic_year_grades?.academic_year_id === safeYearId,
+        ) ||
+        enrollments.find((e: any) => e.academic_year_grades?.academic_year_id === safeYearId) ||
+        null
+      );
+    }
+    return enrollments.find((e: any) => e.status === 'active') || enrollments[0];
+  }
+
   /**
    * Decimal-safe rounding to 2 decimal places
    */
@@ -217,15 +260,7 @@ export class StudentLedgerService {
       include: {
         student_enrollments: {
           orderBy: { created_at: 'desc' },
-          include: {
-            academic_year_grades: {
-              include: {
-                academic_years: true,
-                grades: true,
-              },
-            },
-            sections: true,
-          },
+          include: this.ledgerEnrollmentInclude,
         },
       },
     });
@@ -237,16 +272,10 @@ export class StudentLedgerService {
     }
 
     // Determine target enrollment
-    let enrollment = student.student_enrollments.find((e: any) => e.status === 'active');
-    if (safeYearId && enrollment) {
-      const matched = student.student_enrollments.find(
-        (e: any) => e.academic_year_grades.academic_year_id === safeYearId,
-      );
-      if (matched) enrollment = matched;
-    }
-    if (!enrollment && student.student_enrollments.length > 0) {
-      enrollment = student.student_enrollments[0];
-    }
+    const enrollment =
+      this.resolveTargetEnrollment(student.student_enrollments, safeYearId) ||
+      student.student_enrollments[0] ||
+      null;
 
     const ayg = enrollment?.academic_year_grades || null;
     const assignment = enrollment?.student_fee_assignments?.[0] || null;
@@ -297,16 +326,34 @@ export class StudentLedgerService {
       },
     });
 
-    // 4. Query Scholarship Concessions
-    const concessions = await prisma.scholarship_concessions.findMany({
-      where: {
-        student_id: safeStudentId,
-        ...(ayg ? { academic_year_id: ayg.academic_year_id } : {}),
-      },
-      include: {
-        installment_plan_terms: true,
-      },
-    });
+    // 4. Query Scholarship Concessions + Admission Decision fallback check
+    const [concessions, admissionApp] = await Promise.all([
+      prisma.scholarship_concessions.findMany({
+        where: {
+          student_id: safeStudentId,
+          ...(ayg ? { academic_year_id: ayg.academic_year_id } : {}),
+        },
+        include: {
+          installment_plan_terms: true,
+        },
+      }),
+      student.application_id
+        ? prisma.admissions_applications.findUnique({
+            where: { application_id: student.application_id },
+            select: {
+              application_number: true,
+              academic_year_id: true,
+              admission_decisions: {
+                select: {
+                  decision_status: true,
+                  scholarship_percentage: true,
+                  decision_date: true,
+                },
+              },
+            },
+          })
+        : Promise.resolve(null),
+    ]);
 
     // 5. Centralized Financial Calculations using Decimal rounding
     let totalAssessedAmount = 0;
@@ -314,6 +361,8 @@ export class StudentLedgerService {
     let totalDueAmount = 0;
     let totalOverdueAmount = 0;
     let totalAllocatedPaymentAmount = 0;
+    let actualAllocatedPaymentAmount = 0;
+    let scholarshipAdjustmentAllocated = 0;
 
     const todayStr = new Date().toISOString().split('T')[0];
 
@@ -328,17 +377,29 @@ export class StudentLedgerService {
           const dueAmt = Number(due.amount_due.toString());
           totalDueAmount = this.roundMoney(totalDueAmount + dueAmt);
 
-          // Calculate allocations strictly from successful transactions
+          // Calculate allocations strictly from successful transactions, separating scholarship adjustments
           let dueAllocated = 0;
+          let dueActualPaid = 0;
+          let dueSchAdj = 0;
           for (const alloc of due.payment_allocations) {
             if (alloc.payment_transactions.status === 'success') {
-              dueAllocated = this.roundMoney(
-                dueAllocated + Number(alloc.allocated_amount.toString()),
-              );
+              const allocAmt = Number(alloc.allocated_amount.toString());
+              dueAllocated = this.roundMoney(dueAllocated + allocAmt);
+              if (alloc.payment_transactions.gateway_name === 'SCHOLARSHIP_ADJUSTMENT') {
+                dueSchAdj = this.roundMoney(dueSchAdj + allocAmt);
+              } else {
+                dueActualPaid = this.roundMoney(dueActualPaid + allocAmt);
+              }
             }
           }
 
           totalAllocatedPaymentAmount = this.roundMoney(totalAllocatedPaymentAmount + dueAllocated);
+          actualAllocatedPaymentAmount = this.roundMoney(
+            actualAllocatedPaymentAmount + dueActualPaid,
+          );
+          scholarshipAdjustmentAllocated = this.roundMoney(
+            scholarshipAdjustmentAllocated + dueSchAdj,
+          );
 
           const outstandingForDue = Math.max(0, this.roundMoney(dueAmt - dueAllocated));
           const dueDateStr = due.due_date.toISOString().split('T')[0];
@@ -358,11 +419,11 @@ export class StudentLedgerService {
       }
     }
 
-    // Calculate total transactions & unallocated payments
+    // Calculate total transactions & unallocated payments (excluding SCHOLARSHIP_ADJUSTMENT)
     let totalSuccessfulTransactionsAmount = 0;
     for (const order of paymentOrders) {
       for (const tx of order.payment_transactions) {
-        if (tx.status === 'success') {
+        if (tx.status === 'success' && tx.gateway_name !== 'SCHOLARSHIP_ADJUSTMENT') {
           totalSuccessfulTransactionsAmount = this.roundMoney(
             totalSuccessfulTransactionsAmount + Number(tx.amount.toString()),
           );
@@ -372,7 +433,7 @@ export class StudentLedgerService {
 
     const unallocatedPaymentsAmount = Math.max(
       0,
-      this.roundMoney(totalSuccessfulTransactionsAmount - totalAllocatedPaymentAmount),
+      this.roundMoney(totalSuccessfulTransactionsAmount - actualAllocatedPaymentAmount),
     );
 
     // Concession summary
@@ -387,10 +448,39 @@ export class StudentLedgerService {
       }
     }
 
-    // Outstanding Balance Rule:
-    // If assessed charges exist, outstanding = assessed charges - valid allocated payments
-    // If no assessed charges exist, but assignment exists: unbilled
     const hasAssessedCharges = charges.filter((c: any) => c.status === 'active').length > 0;
+    const chargeReductionDiscount =
+      approvedConcessionsCount > 0 && assignedStructureAmount > totalAssessedAmount
+        ? this.roundMoney(assignedStructureAmount - totalAssessedAmount)
+        : 0;
+    const scholarshipDiscountAmount = this.roundMoney(
+      chargeReductionDiscount + scholarshipAdjustmentAllocated,
+    );
+    const totalOriginalFeeAmount =
+      assignedStructureAmount > 0
+        ? assignedStructureAmount
+        : this.roundMoney(totalAssessedAmount + chargeReductionDiscount);
+    const netPayableAmount = Math.max(
+      0,
+      this.roundMoney(totalOriginalFeeAmount - scholarshipDiscountAmount),
+    );
+
+    const admissionDecision = admissionApp?.admission_decisions;
+    const admissionSchPct = Number(admissionDecision?.scholarship_percentage || 0);
+    const pendingAdmissionScholarship =
+      approvedConcessionsCount === 0 &&
+      admissionDecision?.decision_status === 'approved' &&
+      admissionSchPct > 0
+        ? {
+            application_number: admissionApp?.application_number || null,
+            scholarship_percentage: admissionSchPct,
+            decision_status: admissionDecision.decision_status,
+            decision_date: admissionDecision.decision_date,
+          }
+        : null;
+
+    // Outstanding Balance Rule:
+    // If assessed charges exist, outstanding = assessed charges - valid allocated payments (incl. scholarship credits)
     const outstandingBalance = hasAssessedCharges
       ? Math.max(0, this.roundMoney(totalAssessedAmount - totalAllocatedPaymentAmount))
       : 0;
@@ -439,14 +529,30 @@ export class StudentLedgerService {
       summary: {
         currency: 'INR',
         total_assigned_structure_amount: assignedStructureAmount,
+        total_original_fee_amount: totalOriginalFeeAmount,
         total_assessed_amount: totalAssessedAmount,
-        total_paid_amount: totalAllocatedPaymentAmount,
+        scholarship_discount_amount: scholarshipDiscountAmount,
+        scholarship_percentage: totalApprovedConcessionPct,
+        net_payable_amount: netPayableAmount,
+        total_paid_amount: actualAllocatedPaymentAmount,
         total_transactions_amount: totalSuccessfulTransactionsAmount,
         unallocated_payments_amount: unallocatedPaymentsAmount,
         outstanding_balance: outstandingBalance,
         overdue_balance: totalOverdueAmount,
         waived_charges_amount: totalWaivedChargesAmount,
         concessions_count: approvedConcessionsCount,
+        concessions: concessions.map((c: any) => ({
+          scholarship_concession_id: c.scholarship_concession_id,
+          concession_name: c.concession_name,
+          scholarship_type: c.scholarship_type,
+          percentage: Number(
+            c.applied_percentage || c.approved_percentage || c.concession_percentage || 0,
+          ),
+          status: c.status,
+          scope: c.scope,
+          applied_at: c.applied_at,
+        })),
+        pending_admission_scholarship: pendingAdmissionScholarship,
         has_assessed_charges: hasAssessedCharges,
         has_assigned_structure: !!assignment,
         reliability_notes: reliabilityNotes,
@@ -457,7 +563,11 @@ export class StudentLedgerService {
   /**
    * Retrieve detailed fee assessments and fee structures for a student.
    */
-  public static async getStudentAssessments(orgId: string, studentId: string) {
+  public static async getStudentAssessments(
+    orgId: string,
+    studentId: string,
+    academicYearId?: string,
+  ) {
     if (!orgId) throw new Error('Tenant organization ID is required');
     const safeOrgId = toSafeUuid(orgId) || orgId;
     const safeStudentId = toSafeUuid(studentId);
@@ -466,18 +576,15 @@ export class StudentLedgerService {
       err.statusCode = 400;
       throw err;
     }
+    const safeYearId = toSafeUuid(academicYearId);
 
     // Verify student belongs to tenant
     const student: any = await prisma.students.findFirst({
       where: { student_id: safeStudentId, org_id: safeOrgId },
       include: {
         student_enrollments: {
-          where: { status: 'active' },
-          include: {
-            academic_year_grades: {
-              include: { academic_years: true, grades: true },
-            },
-          },
+          orderBy: { created_at: 'desc' },
+          include: this.ledgerEnrollmentInclude,
         },
       },
     });
@@ -505,7 +612,10 @@ export class StudentLedgerService {
       orderBy: { charge_date: 'asc' },
     });
 
-    const activeEnrollment = student.student_enrollments[0] || null;
+    const activeEnrollment =
+      this.resolveTargetEnrollment(student.student_enrollments, safeYearId) ||
+      student.student_enrollments[0] ||
+      null;
     const assignment = activeEnrollment?.student_fee_assignments?.[0] || null;
 
     const formattedCharges = charges.map((c: any) => {
@@ -898,16 +1008,19 @@ export class StudentLedgerService {
       }
     }
 
-    // 3. Payments (Credits)
+    // 3. Payments & Scholarship Adjustments (Credits)
     for (const ord of student.payment_orders) {
       for (const tx of ord.payment_transactions) {
+        const isScholarshipAdj = tx.gateway_name === 'SCHOLARSHIP_ADJUSTMENT';
         events.push({
           event_id: tx.payment_transaction_id,
           timestamp: tx.transaction_date || tx.created_at,
-          type: 'PAYMENT_RECEIVED',
-          category: 'CREDIT',
+          type: isScholarshipAdj ? 'SCHOLARSHIP_ADJUSTMENT' : 'PAYMENT_RECEIVED',
+          category: isScholarshipAdj ? 'ADJUSTMENT' : 'CREDIT',
           reference: tx.gateway_transaction_id || ord.order_reference,
-          description: `Payment via ${tx.payment_method.toUpperCase()} (${tx.status})`,
+          description: isScholarshipAdj
+            ? `Scholarship Concession Credit (${ord.order_reference})`
+            : `Payment via ${tx.payment_method.toUpperCase()} (${tx.status})`,
           debit_amount: 0,
           credit_amount: tx.status === 'success' ? Number(tx.amount.toString()) : 0,
           status: tx.status,
@@ -1226,11 +1339,67 @@ export class StudentLedgerService {
       }
 
       if (!plan) {
-        const err: any = new Error(
-          'No installment plan found for this academic year. Please configure an installment plan first.',
-        );
-        err.statusCode = 400;
-        throw err;
+        // Auto-provision a standard published Quarterly Plan (25% x 4) for this academic year
+        const ayId = enrollment.academic_year_grades.academic_year_id;
+        const baseStart = enrollment.academic_year_grades.academic_years?.start_date
+          ? new Date(enrollment.academic_year_grades.academic_years.start_date)
+          : new Date();
+        const addMonths = (d: Date, months: number) => {
+          const copy = new Date(d);
+          copy.setMonth(copy.getMonth() + months);
+          return copy;
+        };
+        try {
+          plan = await prisma.installment_plans.create({
+            data: {
+              org_id: safeOrgId,
+              academic_year_id: ayId,
+              plan_name: 'Standard Quarterly Plan',
+              description: 'Auto-configured 4-quarter installment schedule (25% per quarter)',
+              status: 'published',
+              created_by: safeUserId,
+              updated_by: safeUserId,
+              installment_plan_terms: {
+                create: [
+                  {
+                    term_number: 1,
+                    term_name: 'Quarter 1 (Q1)',
+                    percentage: 25,
+                    due_date: addMonths(baseStart, 0),
+                  },
+                  {
+                    term_number: 2,
+                    term_name: 'Quarter 2 (Q2)',
+                    percentage: 25,
+                    due_date: addMonths(baseStart, 3),
+                  },
+                  {
+                    term_number: 3,
+                    term_name: 'Quarter 3 (Q3)',
+                    percentage: 25,
+                    due_date: addMonths(baseStart, 6),
+                  },
+                  {
+                    term_number: 4,
+                    term_name: 'Quarter 4 (Q4)',
+                    percentage: 25,
+                    due_date: addMonths(baseStart, 9),
+                  },
+                ],
+              },
+            },
+            include: {
+              installment_plan_terms: { orderBy: { term_number: 'asc' } },
+            },
+          });
+        } catch (createErr: any) {
+          plan = await prisma.installment_plans.findFirst({
+            where: { org_id: safeOrgId, academic_year_id: ayId },
+            include: { installment_plan_terms: { orderBy: { term_number: 'asc' } } },
+            orderBy: { created_at: 'asc' },
+          });
+          if (!plan) throw createErr;
+        }
       }
       installmentPlanId = plan.installment_plan_id;
     } else {
@@ -1319,70 +1488,73 @@ export class StudentLedgerService {
       (a: any, b: any) => a.term_number - b.term_number,
     );
 
-    const transactionResult = await prisma.$transaction(async (tx) => {
-      // 6.1 Create student_fee_assignments
-      const createdAssignment = await tx.student_fee_assignments.create({
-        data: {
-          enrollment_id: enrollment.enrollment_id,
-          fee_structure_id: safeStructureId,
-          installment_plan_id: plan.installment_plan_id,
-          status: 'active',
-          notes: notesRaw || null,
-          created_by: safeUserId,
-          updated_by: safeUserId,
-        },
-        include: {
-          fee_structures: {
-            include: { fee_components: true },
-          },
-          installment_plans: true,
-        },
-      });
-
-      let totalChargesAmount = 0;
-      let totalCreatedDues = 0;
-      const createdChargesSummary = [];
-
-      // 6.2 For each fee component, create student_charges and partition into student_charge_dues
-      for (const comp of feeStructure.fee_components) {
-        const compAmount = this.roundMoney(Number(comp.amount.toString()));
-        totalChargesAmount = this.roundMoney(totalChargesAmount + compAmount);
-
-        const charge = await tx.student_charges.create({
+    const transactionResult = await prisma.$transaction(
+      async (tx) => {
+        // 6.1 Create student_fee_assignments
+        const createdAssignment = await tx.student_fee_assignments.create({
           data: {
-            student_id: safeStudentId,
-            student_fee_assignment_id: createdAssignment.student_fee_assignment_id,
-            fee_component_id: comp.fee_component_id,
-            source_type: 'academic',
-            source_id: comp.fee_component_id,
-            description: `${comp.component_name} (${comp.component_code})`,
-            amount: compAmount,
-            currency_code: 'INR',
-            charge_date: new Date(),
+            enrollment_id: enrollment.enrollment_id,
+            fee_structure_id: safeStructureId,
+            installment_plan_id: plan.installment_plan_id,
             status: 'active',
+            notes: notesRaw || null,
             created_by: safeUserId,
             updated_by: safeUserId,
           },
+          include: {
+            fee_structures: {
+              include: { fee_components: true },
+            },
+            installment_plans: true,
+          },
         });
 
-        // 6.3 Generate student_charge_dues based on installment plan terms
-        if (terms.length > 0) {
-          let allocatedForComp = 0;
+        let totalChargesAmount = 0;
+        let totalCreatedDues = 0;
+        const createdChargesSummary = [];
+        const duesToCreate: any[] = [];
 
-          for (let i = 0; i < terms.length; i++) {
-            const term = terms[i];
-            const isLast = i === terms.length - 1;
-            let dueAmount: number;
+        // 6.2 For each fee component, create student_charges and partition into student_charge_dues
+        for (const comp of feeStructure.fee_components) {
+          const compAmount = this.roundMoney(Number(comp.amount.toString()));
+          totalChargesAmount = this.roundMoney(totalChargesAmount + compAmount);
 
-            if (isLast) {
-              dueAmount = this.roundMoney(compAmount - allocatedForComp);
-            } else {
-              dueAmount = this.roundMoney(compAmount * (Number(term.percentage.toString()) / 100));
-              allocatedForComp = this.roundMoney(allocatedForComp + dueAmount);
-            }
+          const charge = await tx.student_charges.create({
+            data: {
+              student_id: safeStudentId,
+              student_fee_assignment_id: createdAssignment.student_fee_assignment_id,
+              fee_component_id: comp.fee_component_id,
+              source_type: 'academic',
+              source_id: comp.fee_component_id,
+              description: `${comp.component_name} (${comp.component_code})`,
+              amount: compAmount,
+              currency_code: 'INR',
+              charge_date: new Date(),
+              status: 'active',
+              created_by: safeUserId,
+              updated_by: safeUserId,
+            },
+          });
 
-            await tx.student_charge_dues.create({
-              data: {
+          // 6.3 Generate student_charge_dues based on installment plan terms
+          if (terms.length > 0) {
+            let allocatedForComp = 0;
+
+            for (let i = 0; i < terms.length; i++) {
+              const term = terms[i];
+              const isLast = i === terms.length - 1;
+              let dueAmount: number;
+
+              if (isLast) {
+                dueAmount = this.roundMoney(compAmount - allocatedForComp);
+              } else {
+                dueAmount = this.roundMoney(
+                  compAmount * (Number(term.percentage.toString()) / 100),
+                );
+                allocatedForComp = this.roundMoney(allocatedForComp + dueAmount);
+              }
+
+              duesToCreate.push({
                 student_charge_id: charge.student_charge_id,
                 installment_term_id: term.installment_term_id,
                 amount_due: dueAmount,
@@ -1390,44 +1562,53 @@ export class StudentLedgerService {
                 status: 'pending',
                 created_by: safeUserId,
                 updated_by: safeUserId,
-              },
-            });
+              });
 
-            totalCreatedDues++;
-          }
-        } else {
-          // Fallback if no terms: single full due 30 days out
-          const defaultDueDate = new Date();
-          defaultDueDate.setDate(defaultDueDate.getDate() + 30);
+              totalCreatedDues++;
+            }
+          } else {
+            // Fallback if no terms: single full due 30 days out
+            const defaultDueDate = new Date();
+            defaultDueDate.setDate(defaultDueDate.getDate() + 30);
 
-          await tx.student_charge_dues.create({
-            data: {
+            duesToCreate.push({
               student_charge_id: charge.student_charge_id,
               amount_due: compAmount,
               due_date: defaultDueDate,
               status: 'pending',
               created_by: safeUserId,
               updated_by: safeUserId,
-            },
-          });
+            });
 
-          totalCreatedDues++;
+            totalCreatedDues++;
+          }
+
+          createdChargesSummary.push({
+            charge_id: charge.student_charge_id,
+            component_name: comp.component_name,
+            amount: compAmount,
+          });
         }
 
-        createdChargesSummary.push({
-          charge_id: charge.student_charge_id,
-          component_name: comp.component_name,
-          amount: compAmount,
-        });
-      }
+        if (duesToCreate.length > 0) {
+          if (typeof tx.student_charge_dues.createMany === 'function') {
+            await tx.student_charge_dues.createMany({ data: duesToCreate });
+          } else {
+            for (const dueData of duesToCreate) {
+              await tx.student_charge_dues.create({ data: dueData });
+            }
+          }
+        }
 
-      return {
-        assignment: createdAssignment,
-        totalAmount: totalChargesAmount,
-        chargesCount: createdChargesSummary.length,
-        duesCount: totalCreatedDues,
-      };
-    });
+        return {
+          assignment: createdAssignment,
+          totalAmount: totalChargesAmount,
+          chargesCount: createdChargesSummary.length,
+          duesCount: totalCreatedDues,
+        };
+      },
+      { maxWait: 15000, timeout: 45000 },
+    );
 
     // Authoritative fee assessment notification event emission
     FinanceNotificationService.publishEvent({

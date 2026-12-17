@@ -688,12 +688,6 @@ export const ADMIN_NAVIGATION: NavigationGroup[] = [
             url: '/app/admissions/enrollment',
             icon: UserPlus,
           },
-          {
-            id: 'adm_adm_reports',
-            title: 'Admissions Intelligence',
-            url: '/app/admissions/reports',
-            icon: BarChart3,
-          },
         ],
       },
     ],
@@ -1012,7 +1006,7 @@ export const GENERAL_NAVIGATION: NavigationGroup[] = [
   {
     id: 'general_main',
     title: 'Workspace',
-    contextLabel: 'EDUTRACK ERP',
+    contextLabel: 'EDULYF ERP',
     items: [
       { id: 'gen_dashboard', title: 'Dashboard', url: '/app/dashboard', icon: LayoutDashboard },
       {

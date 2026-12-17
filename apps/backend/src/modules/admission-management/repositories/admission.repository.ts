@@ -8,6 +8,45 @@ import {
 } from '../../../utils/application-number.util';
 
 export class AdmissionRepository {
+  static async findSubmissionContextById(
+    application_id: string,
+    org_id?: string,
+    parentUserId?: string,
+  ) {
+    const where: any = { application_id };
+    if (org_id) where.org_id = org_id;
+    if (parentUserId) {
+      where.OR = [
+        { leads: { parents: { user_id: parentUserId } } },
+        { created_by: parentUserId },
+        { leads: { created_by: parentUserId } },
+      ];
+    }
+
+    return prisma.admissions_applications.findFirst({
+      where,
+      select: {
+        application_id: true,
+        org_id: true,
+        academic_year_id: true,
+        lead_id: true,
+        status: true,
+        created_by: true,
+        leads: {
+          select: {
+            parent_id: true,
+            created_by: true,
+          },
+        },
+        admission_documents: {
+          select: {
+            document_type_id: true,
+          },
+        },
+      },
+    });
+  }
+
   static async findById(application_id: string, org_id?: string, parentUserId?: string) {
     const where: any = { application_id };
     if (org_id) where.org_id = org_id;

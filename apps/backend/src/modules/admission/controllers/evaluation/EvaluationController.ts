@@ -290,16 +290,7 @@ export class EvaluationController {
 
       const data = await this.offerService.acceptOffer(application_id, role, userId, correlationId);
 
-      // Auto-enroll if admission fee payment is cleared
-      try {
-        const orgId = req.context?.user?.org_id || req.context?.user?.school_id;
-        const { StudentService } =
-          await import('../../../student-management/services/student.service');
-        await StudentService.convertApplicationToStudent(application_id, userId, orgId);
-      } catch (enrollErr: any) {
-        // Non-fatal if payment is still pending or already enrolled
-      }
-
+      // Mandatory Registration Gate: Accepting an offer does NOT auto-register the student.
       res.json(data);
     } catch (err) {
       handleControllerError(res, err);

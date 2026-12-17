@@ -39,6 +39,7 @@ export const apiSlice = createApi({
     'AiCopilotMaterial',
     'AiCopilotUsage',
     'ClassroomDirectory',
+    'AccountDeletion',
   ],
   endpoints: () => ({}),
 });
